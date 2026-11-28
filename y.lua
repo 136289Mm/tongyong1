@@ -1,7 +1,7 @@
 -- >>>>>>>>>> 第 01 段开始 <<<<<<<<<<
 local _old = nil
 if type(getgenv) == "function" then
-	_old = getgenv().SERAPHYNE
+	_old = getgenv().FENGHUANG
 end
 if _old and _old.Unload then
 	pcall(_old.Unload)
@@ -24,8 +24,8 @@ S.captureKey, S.dragWin, S.dragging = nil, nil, nil
 S.Font = (function() local ok,f=pcall(function() return Enum.Font.SourceHanSans end); if ok and f then return f end; return Enum.Font.Gotham end)()
 S.FontTitle = (function() local ok,f=pcall(function() return Enum.Font.Garamond end); if ok and f then return f end; return Enum.Font.GothamBold end)()
 S.FontMono = (function() local ok,f=pcall(function() return Enum.Font.Code end); if ok and f then return f end; return S.Font end)()
-S.Fixed = { Ink=Color3.fromRGB(40,44,62), Sub=Color3.fromRGB(108,116,140), Accent=Color3.fromRGB(72,108,180), Good=Color3.fromRGB(58,150,120), Warn=Color3.fromRGB(196,132,60), Bad=Color3.fromRGB(190,80,92), Dot=Color3.fromRGB(72,108,180) }
-S.Def = { Key="", SaveKey=false, Theme="Mist", Skin="Cream", Mode="Moe", Hue=0.58, Val=0.97, Soft=0.18, Corner=14, StrokeW=1, TextScale=1, Density=1, Scale=0.9, Layout="Flow", NotifySide="Right", Quiet=false, Watermark=true, Glow=true, Ripple=true, AutoSave=true, Tooltip=true, Compact=false, Bind="RightShift", CommandBind="F2", MoeSweet=0.7, SigmaEdge=0.5, AnimSpeed=1 }
+S.Fixed = { Ink=Color3.fromRGB(26,30,44), Sub=Color3.fromRGB(84,92,116), Accent=Color3.fromRGB(162,88,72), Good=Color3.fromRGB(46,138,108), Warn=Color3.fromRGB(180,116,48), Bad=Color3.fromRGB(176,66,80), Dot=Color3.fromRGB(162,88,72) }
+S.Def = { Key="", SaveKey=false, Theme="Mist", Skin="Cream", Mode="Moe", Hue=0.58, Val=0.97, Soft=0.18, Corner=14, StrokeW=1, TextScale=1.1, Density=1, Scale=1.0, Layout="Flow", NotifySide="Right", Quiet=false, Watermark=true, Glow=true, Ripple=false, AutoSave=true, Tooltip=true, Compact=false, Bind="RightShift", CommandBind="F2", MoeSweet=0.7, SigmaEdge=0.5, AnimSpeed=1, AnimDur=1.8, ToastMax=3, KeyTries=3, Contrast=1, Perf=false }
 S.State = {}
 for k, v in pairs(S.Def) do
 	S.State[k] = v
@@ -33,14 +33,14 @@ end
 function S.Load()
 	local d = nil
 	pcall(function()
-		if type(isfile) == "function" and isfile("seraphyne_state.json") and type(readfile) == "function" then
-			d = HS:JSONDecode(readfile("seraphyne_state.json"))
+		if type(isfile) == "function" and isfile("fenghuang_state.json") and type(readfile) == "function" then
+			d = HS:JSONDecode(readfile("fenghuang_state.json"))
 		end
 	end)
 	if type(d) ~= "table" then
 		pcall(function()
 			if type(getgenv) == "function" then
-				d = getgenv().SERAPHYNE_STATE
+				d = getgenv().FENGHUANG_STATE
 			end
 		end)
 	end
@@ -55,12 +55,12 @@ end
 function S.Save()
 	pcall(function()
 		if type(writefile) == "function" then
-			writefile("seraphyne_state.json", HS:JSONEncode(S.State))
+			writefile("fenghuang_state.json", HS:JSONEncode(S.State))
 		end
 	end)
 	pcall(function()
 		if type(getgenv) == "function" then
-			getgenv().SERAPHYNE_STATE = S.State
+			getgenv().FENGHUANG_STATE = S.State
 		end
 	end)
 end
@@ -98,7 +98,7 @@ function S.Connect(sig, fn)
 end
 function S.Log(msg)
 	if not S.State.Quiet then
-		print("[SERAPHYNE] " .. tostring(msg))
+		print("[凤凰] " .. tostring(msg))
 	end
 end
 function S.Hex2C(h)
@@ -113,11 +113,11 @@ pcall(function()
 		Host = gethui() or Host
 	end
 end)
-if Host:FindFirstChild("SERAPHYNE_UI") then
-	Host.SERAPHYNE_UI:Destroy()
+if Host:FindFirstChild("FENGHUANG_UI") then
+	Host.FENGHUANG_UI:Destroy()
 end
 S.Host = Host
-S.SG = S.C("ScreenGui", { Name = "SERAPHYNE_UI", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 100 }, Host)
+S.SG = S.C("ScreenGui", { Name = "FENGHUANG_UI", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 100 }, Host)
 S.Log("seg 01 ok")
 -- >>>>>>>>>> 第 01 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 02 段开始 <<<<<<<<<<
@@ -240,7 +240,7 @@ function S.SetSkin(name)
 	S.Set("Skin", name)
 	S.ApplyPalette()
 	if S.SkinLabel then S.SkinLabel.Text = "当前皮肤  " .. sk.name .. " / " .. sk.side end
-	S.Notify("Seraphyne", "按键皮肤已切到 " .. sk.name, "Good")
+	S.Notify("凤凰", "按键皮肤已切到 " .. sk.name, "Good")
 end
 function S.SetHue(h)
 	S.State.Hue = h
@@ -490,7 +490,7 @@ function S.Notify(title, msg, kind, action)
 	local line = S.C("Frame", { Position = UDim2.fromOffset(8, 60), Size = UDim2.new(1, -16, 0, 2), BackgroundColor3 = Color3.fromRGB(220, 224, 234), BorderSizePixel = 0 }, q)
 	local fill = S.C("Frame", { Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = col, BorderSizePixel = 0 }, line)
 	table.insert(S.toasts, 1, q)
-	while #S.toasts > 3 do
+	while #S.toasts > (S.State.ToastMax or 3) do
 		local old = table.remove(S.toasts)
 		pcall(function() old:Destroy() end)
 	end
@@ -520,7 +520,7 @@ function S.Confirm(msg, onYes)
 	local card = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(300, 130), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BorderSizePixel = 0, ZIndex = 421 }, layer)
 	S.Corner(card, 12)
 	S.Stroke(card, 1.2, nil, 0.2)
-	S.Text(card, { Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -28, 0, 22), BackgroundTransparency = 1, Text = "Seraphyne / 确认", TextColor3 = S.Fixed.Accent, TextSize = 13, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 13)
+	S.Text(card, { Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -28, 0, 22), BackgroundTransparency = 1, Text = "凤凰 / 确认", TextColor3 = S.Fixed.Accent, TextSize = 13, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 13)
 	S.Text(card, { Position = UDim2.fromOffset(14, 38), Size = UDim2.new(1, -28, 0, 44), BackgroundTransparency = 1, Text = msg, TextColor3 = S.Fixed.Ink, TextSize = 11, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, 11)
 	S.Btn(card, UDim2.fromOffset(14, 92), UDim2.fromOffset(130, 28), "确定", function()
 		pcall(onYes)
@@ -536,7 +536,7 @@ end
 function S.Import(str)
 	local ok, d = pcall(function() return HS:JSONDecode(str) end)
 	if not ok or type(d) ~= "table" then
-		S.Notify("Seraphyne", "配置串无效", "Bad")
+		S.Notify("凤凰", "配置串无效", "Bad")
 		return
 	end
 	for k, v in pairs(d) do
@@ -544,7 +544,7 @@ function S.Import(str)
 	end
 	S.Apply()
 	S.Save()
-	S.Notify("Seraphyne", "配置串已导入并回放", "Good")
+	S.Notify("凤凰", "配置串已导入并回放", "Good")
 end
 function S.FilterTabs(q)
 	q = string.lower(q or "")
@@ -610,7 +610,7 @@ function S.Unload()
 	table.clear(S.conn)
 	pcall(function() S.SG:Destroy() end)
 	pcall(function()
-		if type(getgenv) == "function" and getgenv().SERAPHYNE == S then getgenv().SERAPHYNE = nil end
+		if type(getgenv) == "function" and getgenv().FENGHUANG == S then getgenv().FENGHUANG = nil end
 	end)
 	S.Log("Unload ok")
 end
@@ -625,8 +625,8 @@ S.WinScale = S.C("UIScale", { Scale = S.State.Scale }, S.Win)
 S.GlowBar = S.C("Frame", { Size = UDim2.new(1, -24, 0, 2), Position = UDim2.fromOffset(12, 0), BackgroundColor3 = Color3.fromRGB(180, 200, 230), BorderSizePixel = 0, ZIndex = 11 }, S.Win)
 S.Paint(S.GlowBar, "glow")
 local top = S.C("Frame", { Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12 }, S.Win)
-S.Text(top, { Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(230, 24), BackgroundTransparency = 1, Text = "Seraphyne", TextColor3 = S.Fixed.Ink, TextSize = 22, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 22)
-S.Text(top, { Position = UDim2.fromOffset(15, 30), Size = UDim2.fromOffset(230, 14), BackgroundTransparency = 1, Text = "THE QUIET DESCENT  /  1.4", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left }, 8)
+S.Text(top, { Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(230, 24), BackgroundTransparency = 1, Text = "凤凰", TextColor3 = S.Fixed.Ink, TextSize = 22, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 22)
+S.Text(top, { Position = UDim2.fromOffset(15, 30), Size = UDim2.fromOffset(230, 14), BackgroundTransparency = 1, Text = "沉 底   /   2.0", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left }, 8)
 S.Search = S.C("TextBox", { Position = UDim2.new(0.5, -70, 0, 12), Size = UDim2.fromOffset(140, 26), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "搜索菜单 / Search", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 10, Font = S.Font, ClearTextOnFocus = false }, top)
 S.Corner(S.Search, 8)
 S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(214, 218, 230) }, S.Search)
@@ -642,17 +642,19 @@ S.Corner(S.TabBar, 12)
 S.Stroke(S.TabBar, 1, nil, 0.4)
 S.TabList = S.C("ScrollingFrame", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.fromOffset(0, 0), ZIndex = 13 }, S.TabBar)
 S.C("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3), HorizontalAlignment = Enum.HorizontalAlignment.Center }, S.TabList)
-S.Watermark = S.Text(S.TabBar, { Position = UDim2.fromOffset(8, 234), Size = UDim2.new(1, -16, 0, 20), BackgroundTransparency = 1, Text = "SERAPHYNE · 沉底", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontTitle }, 8)
+S.TopBar = top
+S.Watermark = S.Text(S.TabBar, { Position = UDim2.fromOffset(8, 234), Size = UDim2.new(1, -16, 0, 20), BackgroundTransparency = 1, Text = "凤凰 · 沉底", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontTitle }, 8)
 S.Body = S.C("Frame", { Position = UDim2.fromOffset(150, 58), Size = UDim2.new(1, -160, 1, -88), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12 }, S.Win)
 S.Rows = S.C("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = S.Fixed.Sub, CanvasSize = UDim2.fromOffset(0, 0), ScrollingEnabled = true, ZIndex = 13 }, S.Body)
 S.C("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0), HorizontalAlignment = Enum.HorizontalAlignment.Center }, S.Rows)
 local foot = S.C("Frame", { Position = UDim2.new(0, 10, 1, -26), Size = UDim2.new(1, -20, 0, 20), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12 }, S.Win)
+S.Foot = foot
 local fl = S.C("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromOffset(0, 0), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BorderSizePixel = 0, BackgroundTransparency = 0.5 }, foot)
 S.Paint(fl, "line")
 local dot = S.C("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 4), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = S.Fixed.Dot, BorderSizePixel = 0 }, foot)
 S.Corner(dot, 3)
 S.Status = S.Text(foot, { Position = UDim2.fromOffset(12, 4), Size = UDim2.new(1, -140, 0, 14), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left }, 9)
-S.Text(foot, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.fromOffset(120, 14), BackgroundTransparency = 1, Text = "v1.4 / 沉底", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Right }, 9)
+S.Text(foot, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.fromOffset(120, 14), BackgroundTransparency = 1, Text = "v2.0 / 凤凰", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Right }, 9)
 function S.AddTab(name, sub, idx)
 	local page = S.C("Frame", { Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0 }, nil)
 	S.C("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Center }, page)
@@ -687,7 +689,7 @@ function S.OpenMain()
 	S.Win.GroupTransparency = 1
 	S.Tw(S.Win, { GroupTransparency = 0 }, 0.32):Play()
 	S.Ready = true
-	pcall(function() S.Notify("Seraphyne", "已就绪 · 配置已回放 · 卡密通过", "Good") end)
+	pcall(function() S.Notify("凤凰", "已就绪 · 配置已回放 · 卡密通过", "Good") end)
 end
 function S.CloseMain()
 	S.Tw(S.Win, { GroupTransparency = 1 }, 0.22):Play()
@@ -703,120 +705,13 @@ end
 S.Log("seg 06 ok")
 -- >>>>>>>>>> 第 06 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 07 段开始 <<<<<<<<<<
-function S.BuildIntro()
-	pcall(function()
-		if S.Intro and S.Intro.Parent then S.Intro:Destroy() end
-	end)
-	local sp = S.State.AnimSpeed or 1
-	local function w(t) task.wait(t / sp) end
-	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200 }, S.SG)
-	S.Intro = layer
-	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.47, 0), Size = UDim2.fromOffset(400, 156), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.04, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 201 }, layer)
-	S.Corner(card, 16)
-	S.Stroke(card, 1, nil, 0.3)
-	local top = S.C("Frame", { Size = UDim2.new(1, -40, 0, 1), Position = UDim2.fromOffset(20, 18), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BorderSizePixel = 0 }, card)
-	S.Paint(top, "line")
-	local title = S.Text(card, { Position = UDim2.fromOffset(20, 32), Size = UDim2.new(1, -40, 0, 46), BackgroundTransparency = 1, Text = "S e r a p h y n e", TextColor3 = S.Fixed.Ink, TextSize = 30, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 30)
-	local rule = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 84), Size = UDim2.fromOffset(0, 1), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0 }, card)
-	S.Corner(rule, 1)
-	local sub = S.Text(card, { Position = UDim2.fromOffset(20, 96), Size = UDim2.new(1, -40, 0, 16), BackgroundTransparency = 1, Text = "T H E   Q U I E T   D E S C E N T", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 9)
-	local dots = {}
-	for i = 1, 3 do
-		local d = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, (i - 2) * 18, 0, 126), Size = UDim2.fromOffset(5, 5), BackgroundColor3 = S.Fixed.Accent, BackgroundTransparency = 1, BorderSizePixel = 0 }, card)
-		S.Corner(d, 3)
-		dots[i] = d
-	end
-	local sig = S.Text(card, { Position = UDim2.fromOffset(20, 138), Size = UDim2.new(1, -40, 0, 12), BackgroundTransparency = 1, Text = "by 李佳(yuh5710t)  ·  沉底", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.Font, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 8)
-	S.Tw(card, { GroupTransparency = 0 }, 0.34):Play()
-	w(0.20)
-	S.Tw(title, { TextTransparency = 0 }, 0.4):Play()
-	S.Tw(rule, { Size = UDim2.fromOffset(360, 1) }, 0.46, Enum.EasingStyle.Quart):Play()
-	w(0.22)
-	S.Tw(sub, { TextTransparency = 0 }, 0.3):Play()
-	S.Tw(sig, { TextTransparency = 0 }, 0.3):Play()
-	for i = 1, 3 do
-		S.Tw(dots[i], { BackgroundTransparency = 0 }, 0.18):Play()
-		w(0.09)
-	end
-	S.Tw(card, { Position = UDim2.new(0.5, 0, 0.49, 0) }, 0.34, Enum.EasingStyle.Quad):Play()
-	w(0.30)
-	S.Tw(card, { GroupTransparency = 1 }, 0.32):Play()
-	w(0.34)
-	pcall(function() layer:Destroy() end)
-	S.Intro = nil
-	pcall(S.ShowKey)
-end
-function S.ShowKey()
-	S.KeyShown = true
-	if S.State.SaveKey and S.State.Key == "196203" then
-		S.OpenMain()
-		return
-	end
-	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 210 }, S.SG)
-	S.KeyLayer = layer
-	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(340, 218), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.03, GroupTransparency = 0, BorderSizePixel = 0, ZIndex = 211 }, layer)
-	S.Corner(card, 16)
-	S.Stroke(card, 1.2, nil, 0.2)
-	local ln = S.C("Frame", { Size = UDim2.new(1, -32, 0, 1), Position = UDim2.fromOffset(16, 44), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BorderSizePixel = 0 }, card)
-	S.Paint(ln, "line")
-	S.Text(card, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 28), BackgroundTransparency = 1, Text = "Seraphyne / Key", TextColor3 = S.Fixed.Ink, TextSize = 19, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 19)
-	S.Text(card, { Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 22), BackgroundTransparency = 1, Text = "请输入卡密以进入  ·  THE QUIET DESCENT", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left }, 9)
-	local box = S.C("TextBox", { Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 0, 34), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "卡密  /  196203", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 14, Font = S.FontMono, ClearTextOnFocus = false }, card)
-	S.Corner(box, 8)
-	S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(210, 214, 226) }, box)
-	local hint = S.Text(card, { Position = UDim2.fromOffset(16, 116), Size = UDim2.new(1, -32, 0, 20), BackgroundTransparency = 1, Text = "高级命令  196203:admin / :config / :skin=名称", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontMono }, 8)
-	S.KeyHint = hint
-	S.Toggle(card, UDim2.fromOffset(16, 142), 0.44, "记住卡密", function() return S.State.SaveKey end, function(v) S.Set("SaveKey", v) end)
-	S.Btn(card, UDim2.new(0.5, 4, 0, 142), UDim2.fromOffset(150, 28), "确认进入", function()
-		S.CheckKey(box.Text)
-	end, "卡密 196203 或高级命令")
-	S.Btn(card, UDim2.fromOffset(16, 178), UDim2.new(1, -32, 0, 28), "重播加载动画", function()
-		pcall(function() layer:Destroy() end)
-		S.KeyShown = false
-		S.BuildIntro()
-	end)
-end
-function S.CheckKey(txt)
-	txt = tostring(txt or "")
-	if txt == "196203" then
-		S.State.Key = txt
-		S.Save()
-		pcall(function() if S.KeyLayer then S.KeyLayer:Destroy() end end)
-		S.OpenMain()
-		return
-	end
-	if string.sub(txt, 1, 7) == "196203:" then
-		S.Admin = true
-		S.State.Key = "196203"
-		S.Save()
-		local cmd = string.sub(txt, 8)
-		pcall(function() if S.KeyLayer then S.KeyLayer:Destroy() end end)
-		S.OpenMain()
-		if cmd == "admin" then
-			S.Notify("高级卡密", "ADMIN 已解锁 · 全部皮肤与命令可用", "Good")
-		elseif cmd == "unload" then
-			S.Unload()
-		elseif cmd == "replay" then
-			S.BuildIntro()
-		elseif cmd == "config" then
-			S.ShowTab("配置")
-		elseif string.sub(cmd, 1, 5) == "skin=" then
-			S.SetSkin(string.sub(cmd, 6))
-		else
-			S.RunCommand(cmd)
-		end
-		return
-	end
-	if S.KeyHint then S.KeyHint.Text = "卡密不对，再试一次" end
-	S.Notify("Seraphyne", "卡密不对，再试一次", "Bad")
-end
 S.Log("seg 07 ok")
 -- >>>>>>>>>> 第 07 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 08 段开始 <<<<<<<<<<
 local pg = S.AddTab("首页", "Home / 状态与快捷", 1)
 do
 	local e = S.Elem(pg, 86)
-	local c = S.Pane(e, 86, "Seraphyne · 沉底")
+	local c = S.Pane(e, 86, "凤凰 · 沉底")
 	S.Label(c, UDim2.fromOffset(12, 34), UDim2.new(1, -24, 0, 44), "高洁其名，沉静其形。亮雾为底、衬线为骨、细线为脉；不铺黑、不堆特效。菜单功能色锁定，换肤只改结构与底彩。", S.Fixed.Ink, 10)
 end
 do
@@ -830,7 +725,7 @@ do
 	local e = S.Elem(pg, 74)
 	local c = S.Pane(e, 74, "配置状态 / State")
 	S.Progress(c, UDim2.fromOffset(12, 38), 0.95, 0.72)
-	S.Label(c, UDim2.fromOffset(12, 52), UDim2.new(1, -24, 0, 16), "存档 seraphyne_state.json  ·  自动保存  ·  开机回放", S.Fixed.Sub, 9)
+	S.Label(c, UDim2.fromOffset(12, 52), UDim2.new(1, -24, 0, 16), "存档 fenghuang_state.json  ·  自动保存  ·  开机回放", S.Fixed.Sub, 9)
 end
 do
 	local e = S.Elem(pg, 86)
@@ -1024,7 +919,7 @@ end
 do
 	local e = S.Elem(pg, 62)
 	local c = S.Pane(e, 62, "高级 / Admin")
-	S.Btn(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 26), "解锁全部皮肤与命令（高级卡密 196203:admin）", function()
+	S.Btn(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 26), "解锁全部皮肤与指令（校验后可用）", function()
 		S.Admin = true
 		S.Notify("按键皮肤", "ADMIN 已解锁 · 8 套皮肤全开放", "Good")
 	end)
@@ -1143,7 +1038,7 @@ do
 		local col = (i - 1) % 2
 		local row = math.floor((i - 1) / 2)
 		S.Btn(c, UDim2.new(0.5 * col, 12, 0, 34 + row * 30), UDim2.new(0.5, -16, 0, 26), k .. " 提示", function()
-			S.Notify("Seraphyne", k .. " 型通知演示 · 带进度线与动作按钮", k, function() S.ShowTab("命令") end)
+			S.Notify("凤凰", k .. " 型通知演示 · 带进度线与动作按钮", k, function() S.ShowTab("命令") end)
 		end)
 	end
 end
@@ -1209,7 +1104,7 @@ end
 do
 	local e = S.Elem(pg, 54)
 	local c = S.Pane(e, 54, "生命周期 / Lifecycle")
-	S.Btn(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 26), "完整退场 / Unload（断连接·清表·销毁）", function() S.Confirm("确定卸载 Seraphyne？", S.Unload) end)
+	S.Btn(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 26), "完整退场 / Unload（断连接·清表·销毁）", function() S.Confirm("确定卸载 凤凰？", S.Unload) end)
 end
 S.Log("seg 14 ok")
 -- >>>>>>>>>> 第 14 段结束 <<<<<<<<<<
@@ -1217,20 +1112,20 @@ S.Log("seg 14 ok")
 local pg = S.AddTab("命令", "Commands / 高级卡密", 8)
 do
 	local e = S.Elem(pg, 84)
-	local c = S.Pane(e, 84, "命令面板 / Command Palette")
+	local c = S.Pane(e, 84, "命令面板 / 指令输入")
 	S.CmdInput = S.Input(c, UDim2.fromOffset(12, 34), 0.68, "cmd", "输入命令后回车，例如 theme Pearl", function() return "" end, function(v) S.RunCommand(v) end, false)
 	S.Btn(c, UDim2.new(0.70, 4, 0, 34), UDim2.new(0.30, -16, 0, 28), "执行", function() S.RunCommand(S.CmdInput.Text) end)
 	S.Label(c, UDim2.fromOffset(12, 62), UDim2.new(1, -24, 0, 16), "F2 也可唤出 · 输入框回车即执行 · 支持参数", S.Fixed.Sub, 9)
 end
 do
 	local e = S.Elem(pg, 124)
-	local c = S.Pane(e, 124, "基础命令 / Basic")
+	local c = S.Pane(e, 124, "基础指令 / 列表")
 	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 88), "help  打开 / 关闭 / 收起\nopen · close · hide · goto 页面名\ntheme 名称 · skin 名称 · moe · sigma\nsave · load · reset · export · import 串\nnotify 文本 · scale 0.9 · quiet · replay · unload", S.Fixed.Ink, 9, S.FontMono)
 end
 do
 	local e = S.Elem(pg, 118)
-	local c = S.Pane(e, 118, "高级卡密命令 / Key 196203")
-	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 82), "在卡密框输入以下任一条即执行并进门：\n196203:admin   解锁 ADMIN 全权限\n196203:config   直达配置页\n196203:replay   重播加载动画\n196203:skin=Titan   指定皮肤", S.Fixed.Ink, 9, S.FontMono)
+	local c = S.Pane(e, 118, "高级指令 / 格式说明")
+	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 82), "指令 = 卡密 + : + 动作\nadmin 解锁全权限 · config 直达配置\nreplay 重播动画 · skin=名称 指定皮肤\nscheme=名称 指定配色方案", S.Fixed.Ink, 9, S.FontMono)
 end
 do
 	local e = S.Elem(pg, 92)
@@ -1247,13 +1142,13 @@ local pg = S.AddTab("更新日志", "Changelog / 1.4", 9)
 do
 	local e = S.Elem(pg, 148)
 	local c = S.Pane(e, 148, "Changelog / 1.4")
-	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 112), "1.4  改名 Seraphyne；主窗缩到 540x350 并加 UIScale 档；\n     全部页面改流式布局 + 手动 Canvas，右侧不再溢出；\n     重做加载动画，亮雾薄板、衬线字、细线与三点，无黑幕；\n     新增卡密系统 196203 与高级卡密命令；\n     新增萌妹 / 西格玛两类性格专区与 8 套按键皮肤；\n     补齐搜索、命令面板、右键菜单、Tooltip、Confirm、四型通知。\n1.3  修 nil 调用导致整份不启动；\n1.2  亮雾替换大黑底；1.1  双栏与换肤；1.0  首版。", S.Fixed.Ink, 9, S.FontMono)
+	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 112), "1.4  改名 凤凰；主窗缩到 540x350 并加 UIScale 档；\n     全部页面改流式布局 + 手动 Canvas，右侧不再溢出；\n     重做加载动画，亮雾薄板、衬线字、细线与三点，无黑幕；\n     新增校验门与高级指令系统；\n     新增萌妹 / 西格玛两类性格专区与 8 套按键皮肤；\n     补齐搜索、命令面板、右键菜单、Tooltip、Confirm、四型通知。\n1.3  修 nil 调用导致整份不启动；\n1.2  亮雾替换大黑底；1.1  双栏与换肤；1.0  首版。", S.Fixed.Ink, 9, S.FontMono)
 end
 local pg2 = S.AddTab("关于", "Credits / 署名", 10)
 do
 	local e = S.Elem(pg2, 108)
-	local c = S.Pane(e, 108, "Seraphyne / 沉底")
-	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 72), "作者  李佳(yuh5710t)\n代号  沉底  ·  英文名 Seraphyne\n气质  高洁 / 萌妹 / 正太 / 暗影哥特连笔\n实现  纯原生 Instance.new，零外链零图片零常驻帧回调", S.Fixed.Ink, 10)
+	local c = S.Pane(e, 108, "凤凰 / 沉底")
+	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 72), "作者  李佳(yuh5710t)\n代号  沉底  ·  英文名 凤凰\n气质  高洁 / 萌妹 / 正太 / 暗影哥特连笔\n实现  纯原生 Instance.new，零外链零图片零常驻帧回调", S.Fixed.Ink, 10)
 end
 do
 	local e = S.Elem(pg2, 104)
@@ -1335,35 +1230,106 @@ end)
 S.Log("seg 16 ok")
 -- >>>>>>>>>> 第 16 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 17 段开始 <<<<<<<<<<
-S.Apply()
-if S.SkinLabel then
-	S.SkinLabel.Text = "当前皮肤  " .. S.Skin().name .. " / " .. S.Skin().side
+function S.ApplyText()
+	for i = #S.texts, 1, -1 do
+		local it = S.texts[i]
+		pcall(function()
+			if it.obj and it.obj.Parent then
+				it.obj.TextSize = math.max(9, math.floor(it.base * (S.State.TextScale or 1.1) + 1.5))
+			else table.remove(S.texts, i) end
+		end)
+	end
 end
-S.ShowTab("首页")
-S.Save()
-S.Unload = S.Unload
-pcall(function()
-	if type(getgenv) == "function" then
-		getgenv().SERAPHYNE = S
+S.Schemes = {
+	Cream={n="奶油桃",s="Moe",h=0.05,v=0.98,c={Color3.fromRGB(255,240,228),Color3.fromRGB(255,214,200),Color3.fromRGB(248,186,178),Color3.fromRGB(230,160,168),Color3.fromRGB(196,120,110)}},
+	Sakura={n="樱糖",s="Moe",h=0.94,v=0.98,c={Color3.fromRGB(255,240,246),Color3.fromRGB(255,208,226),Color3.fromRGB(248,178,206),Color3.fromRGB(232,146,186),Color3.fromRGB(198,108,156)}},
+	Berry={n="莓果",s="Moe",h=0.86,v=0.97,c={Color3.fromRGB(248,236,246),Color3.fromRGB(228,198,236),Color3.fromRGB(202,160,216),Color3.fromRGB(170,124,192),Color3.fromRGB(126,86,150)}},
+	Cloud={n="云绒",s="Moe",h=0.56,v=0.99,c={Color3.fromRGB(240,248,254),Color3.fromRGB(214,234,250),Color3.fromRGB(182,214,240),Color3.fromRGB(146,188,226),Color3.fromRGB(106,150,198)}},
+	Titan={n="钛黑",s="Sigma",h=0.58,v=0.96,c={Color3.fromRGB(236,240,244),Color3.fromRGB(204,214,224),Color3.fromRGB(162,180,196),Color3.fromRGB(118,140,160),Color3.fromRGB(74,96,116)}},
+	Tungsten={n="钨钢",s="Sigma",h=0.55,v=0.95,c={Color3.fromRGB(230,236,240),Color3.fromRGB(196,208,216),Color3.fromRGB(152,172,184),Color3.fromRGB(108,132,148),Color3.fromRGB(66,88,104)}},
+	Abyss={n="深海",s="Sigma",h=0.54,v=0.95,c={Color3.fromRGB(226,238,244),Color3.fromRGB(184,212,228),Color3.fromRGB(136,180,204),Color3.fromRGB(92,142,172),Color3.fromRGB(52,98,128)}},
+	Gold={n="暗金",s="Sigma",h=0.11,v=0.97,c={Color3.fromRGB(244,238,224),Color3.fromRGB(226,210,176),Color3.fromRGB(202,176,126),Color3.fromRGB(166,136,84),Color3.fromRGB(116,92,52)}},
+}
+function S.ApplyScheme(k)
+	local s = S.Schemes[k]
+	if not s then return end
+	S.State.Mode = s.s
+	S.State.Hue = s.h
+	S.State.Val = s.v
+	S.State.Soft = 0.18
+	S.Set("Hue", s.h)
+	S.Set("Val", s.v)
+	S.Set("Mode", s.s)
+	S.ApplyPalette()
+	S.Notify("凤凰", "配色方案「" .. s.n .. "」已整套应用", "Good")
+end
+local moe = { {255,196,214},{255,222,186},{224,196,244},{196,232,226},{255,236,210},{246,186,206},{214,220,250},{238,206,238} }
+local sig = { {186,206,224},{158,188,206},{120,166,190},{206,198,172},{176,196,200},{142,176,186},{198,186,150},{168,196,216} }
+local mi, si = 0, 0
+local skinMap = {}
+for _, v in pairs(S.Skins) do skinMap[v.name .. " / " .. v.side] = v.bg end
+for _, it in ipairs(S.skinTargets) do
+	pcall(function()
+		if it.role == "btn" and it.obj and it.obj:IsA("TextButton") then
+			local t = it.obj.Text
+			local col = nil
+			if t == "●" then mi = mi + 1; local r = moe[((mi - 1) % 8) + 1]; col = Color3.fromRGB(r[1], r[2], r[3])
+			elseif t == "◆" then si = si + 1; local r = sig[((si - 1) % 8) + 1]; col = Color3.fromRGB(r[1], r[2], r[3])
+			elseif S.Themes[t] then local q = S.Themes[t]; col = Color3.fromHSV(q.h, q.s, q.v)
+			elseif skinMap[t] then col = skinMap[t] end
+			if col then
+				it.role = "swatch"
+				it.obj.BackgroundColor3 = col
+				it.obj.TextColor3 = Color3.fromRGB(30, 34, 48)
+				local st = it.obj:FindFirstChildOfClass("UIStroke")
+				if st then st.Color = col:Lerp(Color3.fromRGB(30, 34, 48), 0.3) end
+			end
+		end
+	end)
+end
+function S.Sw(parent, pos, size, col, txt, fn)
+	local b = S.C("TextButton", { Position = pos, Size = size, BackgroundColor3 = col, BorderSizePixel = 0, Text = txt or "", TextColor3 = Color3.fromRGB(30, 34, 48), TextSize = 10, Font = S.Font, AutoButtonColor = false, ZIndex = 20 }, parent)
+	S.Corner(b, 6)
+	S.C("UIStroke", { Thickness = 1, Color = col:Lerp(Color3.fromRGB(30, 34, 48), 0.28) }, b)
+	S.Paint(b, "swatch")
+	if fn then S.Connect(b.Activated, function() pcall(fn) end) end
+	return b
+end
+local pg = S.AddTab("配色方案", "Schemes / 8 套整套应用", 11)
+do
+	local e = S.Elem(pg, 332)
+	local c = S.Pane(e, 332, "配色方案 / 点名称整套应用 · 色块即真实色")
+	local ks = { "Cream", "Sakura", "Berry", "Cloud", "Titan", "Tungsten", "Abyss", "Gold" }
+	for i, k in ipairs(ks) do
+		local s = S.Schemes[k]
+		S.Btn(c, UDim2.fromOffset(10, 32 + (i - 1) * 36), UDim2.fromOffset(96, 28), s.n .. " / " .. s.s, function() S.ApplyScheme(k) end, "整套应用 " .. s.n)
+		for j = 1, 5 do
+			S.Sw(c, UDim2.fromOffset(112 + (j - 1) * 54, 32 + (i - 1) * 36), UDim2.fromOffset(48, 28), s.c[j], "", nil)
+		end
 	end
-end)
-task.spawn(function()
-	local ok, err = pcall(S.BuildIntro)
-	if not ok then
-		S.Log("intro fallback: " .. tostring(err))
-		pcall(S.ShowKey)
+end
+local pg2 = S.AddTab("UI 指数", "Metrics / 全面可调", 12)
+do
+	local e = S.Elem(pg2, 306)
+	local c = S.Pane(e, 306, "UI 指数 / 性能 · 动画 · 校验 · 清晰度")
+	S.Slider(c, UDim2.fromOffset(12, 34), 0.94, "界面缩放 Scale", function() return S.State.Scale end, function(v) S.Set("Scale", v) end, 0.6, 1.4)
+	S.Slider(c, UDim2.fromOffset(12, 68), 0.94, "字号倍率 Text", function() return S.State.TextScale end, function(v) S.Set("TextScale", v) end, 0.8, 1.6)
+	S.Slider(c, UDim2.fromOffset(12, 102), 0.94, "动画时长 AnimDur", function() return S.State.AnimDur end, function(v) S.Set("AnimDur", v) end, 0.8, 3.2)
+	S.Slider(c, UDim2.fromOffset(12, 136), 0.94, "动画速度 AnimSpeed", function() return S.State.AnimSpeed end, function(v) S.Set("AnimSpeed", v) end, 0.5, 2.5)
+	S.Slider(c, UDim2.fromOffset(12, 170), 0.94, "通知上限 ToastMax", function() return S.State.ToastMax end, function(v) S.Set("ToastMax", v) end, 1, 6)
+	S.Slider(c, UDim2.fromOffset(12, 204), 0.94, "校验容错 KeyTries", function() return S.State.KeyTries end, function(v) S.Set("KeyTries", v) end, 1, 8)
+	S.Slider(c, UDim2.fromOffset(12, 238), 0.94, "布局密度 Density", function() return S.State.Density end, function(v) S.Set("Density", v) end, 1, 3)
+	function S.PerfMode(v)
+		S.Set("Perf", v)
+		if v then
+			S.State.Ripple = false; S.State.Tooltip = false; S.State.Glow = false; S.State.Watermark = false
+			S.Set("AnimSpeed", 2)
+		end
+		S.Apply()
+		S.Notify("凤凰", v and "性能模式：动效 / 提示 / 水印已关" or "已恢复完整动效", "Info")
 	end
-end)
-task.delay(6, function()
-	if not S.KeyShown and not S.Ready then
-		pcall(function() if S.Intro then S.Intro:Destroy() end end)
-		pcall(S.ShowKey)
-	end
-end)
-task.delay(9, function()
-	if not S.Ready and not (S.KeyLayer and S.KeyLayer.Parent) then
-		pcall(S.OpenMain)
-	end
-end)
-S.Log("seg 17 ok / Seraphyne 就绪 / 卡密 196203")
+	S.Toggle(c, UDim2.fromOffset(12, 272), 0.46, "性能模式", function() return S.State.Perf end, S.PerfMode)
+	S.Btn(c, UDim2.new(0.5, 4, 0, 272), UDim2.new(0.5, -16, 0, 28), "重播加载动画", function() S.BuildIntro() end)
+end
+S.Log("seg 17 ok / 凤凰 升级层 A")
 -- >>>>>>>>>> 第 17 段结束 <<<<<<<<<<
