@@ -22,10 +22,12 @@ S.tabItems, S.pages, S.PageH = {}, {}, {}
 S.Ready, S.KeyShown, S.Admin = false, false, false
 S.captureKey, S.dragWin, S.dragging = nil, nil, nil
 S.Font = (function() local ok,f=pcall(function() return Enum.Font.SourceHanSans end); if ok and f then return f end; return Enum.Font.Gotham end)()
-S.FontTitle = (function() local ok,f=pcall(function() return Enum.Font.Garamond end); if ok and f then return f end; return Enum.Font.GothamBold end)()
+S.FontTitle = (function() local ok,f=pcall(function() return Enum.Font.Antique end); if ok and f then return f end; return Enum.Font.Garamond end)()
+S.Gothic = S.FontTitle
+S.GothicAsset = nil
 S.FontMono = (function() local ok,f=pcall(function() return Enum.Font.Code end); if ok and f then return f end; return S.Font end)()
 S.Fixed = { Ink=Color3.fromRGB(26,30,44), Sub=Color3.fromRGB(84,92,116), Accent=Color3.fromRGB(162,88,72), Good=Color3.fromRGB(46,138,108), Warn=Color3.fromRGB(180,116,48), Bad=Color3.fromRGB(176,66,80), Dot=Color3.fromRGB(162,88,72) }
-S.Def = { Key="", SaveKey=false, Theme="Mist", Skin="Cream", Mode="Moe", Hue=0.58, Val=0.97, Soft=0.18, Corner=14, StrokeW=1, TextScale=1.1, Density=1, Scale=1.0, Layout="Flow", NotifySide="Right", Quiet=false, Watermark=true, Glow=true, Ripple=false, AutoSave=true, Tooltip=true, Compact=false, Bind="RightShift", CommandBind="F2", MoeSweet=0.7, SigmaEdge=0.5, AnimSpeed=1, AnimDur=1.8, ToastMax=3, KeyTries=3, Contrast=1, Perf=false }
+S.Def = { Key="", SaveKey=false, Theme="Mist", Skin="Cream", Mode="Moe", Hue=0.58, Val=0.97, Soft=0.18, Corner=14, StrokeW=1, TextScale=1.1, Density=1, Scale=1.0, Layout="Flow", NotifySide="Right", Quiet=false, Watermark=true, Glow=true, Ripple=false, AutoSave=true, Tooltip=true, Compact=false, Bind="RightShift", CommandBind="F2", MoeSweet=0.7, SigmaEdge=0.5, AnimSpeed=1, AnimDur=1.8, ToastMax=3, KeyTries=3, Contrast=1, Perf=false, FX=3, Reduced=false }
 S.State = {}
 for k, v in pairs(S.Def) do
 	S.State[k] = v
@@ -255,7 +257,7 @@ function S.SetSkin(name)
 	S.Set("Skin", name)
 	S.ApplyPalette()
 	if S.SkinLabel then S.SkinLabel.Text = "当前皮肤  " .. sk.name .. " / " .. sk.side end
-	S.Notify("凤凰", "按键皮肤已切到 " .. sk.name, "Good")
+	S.Notify("SONIC", "按键皮肤已切到 " .. sk.name, "Good")
 end
 function S.SetHue(h)
 	S.State.Hue = h
@@ -267,6 +269,7 @@ S.Log("seg 02 ok")
 function S.Text(parent, props, base)
 	local o = S.C("TextLabel", props, parent)
 	table.insert(S.texts, { obj = o, base = base or 11 })
+	pcall(function() if props.Font == S.Gothic and S.GothicAsset and Font and Font.new then o.FontFace = Font.new(S.GothicAsset) end end)
 	return o
 end
 function S.Pane(parent, h, title)
@@ -535,7 +538,7 @@ function S.Confirm(msg, onYes)
 	local card = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(300, 130), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BorderSizePixel = 0, ZIndex = 421 }, layer)
 	S.Corner(card, 12)
 	S.Stroke(card, 1.2, nil, 0.2)
-	S.Text(card, { Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -28, 0, 22), BackgroundTransparency = 1, Text = "凤凰 / 确认", TextColor3 = S.Fixed.Accent, TextSize = 13, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 13)
+	S.Text(card, { Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -28, 0, 22), BackgroundTransparency = 1, Text = "SONIC / 确认", TextColor3 = S.Fixed.Accent, TextSize = 13, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 13)
 	S.Text(card, { Position = UDim2.fromOffset(14, 38), Size = UDim2.new(1, -28, 0, 44), BackgroundTransparency = 1, Text = msg, TextColor3 = S.Fixed.Ink, TextSize = 11, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true }, 11)
 	S.Btn(card, UDim2.fromOffset(14, 92), UDim2.fromOffset(130, 28), "确定", function()
 		pcall(onYes)
@@ -551,7 +554,7 @@ end
 function S.Import(str)
 	local ok, d = pcall(function() return HS:JSONDecode(str) end)
 	if not ok or type(d) ~= "table" then
-		S.Notify("凤凰", "配置串无效", "Bad")
+		S.Notify("SONIC", "配置串无效", "Bad")
 		return
 	end
 	for k, v in pairs(d) do
@@ -559,14 +562,15 @@ function S.Import(str)
 	end
 	S.Apply()
 	S.Save()
-	S.Notify("凤凰", "配置串已导入并回放", "Good")
+	S.Notify("SONIC", "配置串已导入并回放", "Good")
 end
 function S.FilterTabs(q)
 	q = string.lower(q or "")
 	for _, it in ipairs(S.tabItems) do
-		local hit = q == "" or string.find(string.lower(it.name .. " " .. it.sub), q, 1, true) ~= nil
-		it.btn.Parent = hit and S.TabList or nil
+		local hay = string.lower(it.name .. " " .. it.sub .. " " .. (it.short or "") .. " " .. (it.cat or ""))
+		it.hit = q == "" or string.find(hay, q, 1, true) ~= nil
 	end
+	S.ReflowMenu()
 end
 function S.RunCommand(raw)
 	local raw2 = tostring(raw or "")
@@ -640,9 +644,9 @@ S.WinScale = S.C("UIScale", { Scale = S.State.Scale }, S.Win)
 S.GlowBar = S.C("Frame", { Size = UDim2.new(1, -24, 0, 2), Position = UDim2.fromOffset(12, 0), BackgroundColor3 = Color3.fromRGB(180, 200, 230), BorderSizePixel = 0, ZIndex = 11 }, S.Win)
 S.Paint(S.GlowBar, "glow")
 local top = S.C("Frame", { Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12 }, S.Win)
-S.Text(top, { Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(230, 24), BackgroundTransparency = 1, Text = "凤凰", TextColor3 = S.Fixed.Ink, TextSize = 22, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 22)
+S.Text(top, { Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(230, 24), BackgroundTransparency = 1, Text = "S O N I C", TextColor3 = S.Fixed.Ink, TextSize = 22, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 22)
 S.Text(top, { Position = UDim2.fromOffset(15, 30), Size = UDim2.fromOffset(230, 14), BackgroundTransparency = 1, Text = "沉 底   /   2.0", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left }, 8)
-S.Search = S.C("TextBox", { Position = UDim2.new(0.5, -70, 0, 12), Size = UDim2.fromOffset(140, 26), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "搜索菜单 / Search", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 10, Font = S.Font, ClearTextOnFocus = false }, top)
+S.Search = S.C("TextBox", { Position = UDim2.new(0.5, -70, 0, 12), Size = UDim2.fromOffset(140, 26), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "搜分类 / 短名", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 10, Font = S.Font, ClearTextOnFocus = false }, top)
 S.Corner(S.Search, 8)
 S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(214, 218, 230) }, S.Search)
 S.Connect(S.Search:GetPropertyChangedSignal("Text"), function()
@@ -651,6 +655,10 @@ end)
 S.Btn(top, UDim2.new(1, -150, 0, 12), UDim2.fromOffset(42, 26), "命令", function() S.ShowTab("命令") end, "打开命令面板")
 S.Btn(top, UDim2.new(1, -102, 0, 12), UDim2.fromOffset(42, 26), "收起", function() S.Minimize() end, "折叠为顶栏")
 S.Btn(top, UDim2.new(1, -54, 0, 12), UDim2.fromOffset(42, 26), "关闭", function() S.CloseMain() end, "隐藏窗口，按绑定键呼出")
+S.Short = { ["首页"]="首页", ["萌妹专区"]="萌妹", ["西格玛专区"]="西格玛", ["按键皮肤"]="皮肤", ["颜色配置"]="颜色", ["UI 组件"]="组件", ["配置"]="配置", ["命令"]="命令", ["更新日志"]="日志", ["关于"]="关于", ["配色方案"]="方案", ["UI 指数"]="指数", ["动效"]="动效", ["源甲"]="源甲", ["源乙"]="源乙" }
+S.Alias = {} for k, v in pairs(S.Short) do S.Alias[v] = k end
+S.Groups = { { "总览", { "首页" } }, { "性格", { "萌妹专区", "西格玛专区" } }, { "外观", { "颜色配置", "配色方案", "按键皮肤", "动效" } }, { "工具", { "UI 组件", "命令" } }, { "源", { "源甲", "源乙" } }, { "系统", { "配置", "UI 指数", "更新日志", "关于" } } }
+S.Collapsed, S.MenuHeads = {}, nil
 S.TabBar = S.C("Frame", { Position = UDim2.fromOffset(10, 58), Size = UDim2.fromOffset(132, 258), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, ZIndex = 12 }, S.Win)
 S.Paint(S.TabBar, "card")
 S.Corner(S.TabBar, 12)
@@ -658,7 +666,7 @@ S.Stroke(S.TabBar, 1, nil, 0.4)
 S.TabList = S.C("ScrollingFrame", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.fromOffset(0, 0), ZIndex = 13 }, S.TabBar)
 S.C("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3), HorizontalAlignment = Enum.HorizontalAlignment.Center }, S.TabList)
 S.TopBar = top
-S.Watermark = S.Text(S.TabBar, { Position = UDim2.fromOffset(8, 234), Size = UDim2.new(1, -16, 0, 20), BackgroundTransparency = 1, Text = "凤凰 · 沉底", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontTitle }, 8)
+S.Watermark = S.Text(S.TabBar, { Position = UDim2.fromOffset(8, 234), Size = UDim2.new(1, -16, 0, 20), BackgroundTransparency = 1, Text = "SONIC  /  凤凰", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontTitle }, 8)
 S.Body = S.C("Frame", { Position = UDim2.fromOffset(150, 58), Size = UDim2.new(1, -160, 1, -88), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12 }, S.Win)
 S.Rows = S.C("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = S.Fixed.Sub, CanvasSize = UDim2.fromOffset(0, 0), ScrollingEnabled = true, ZIndex = 13 }, S.Body)
 S.C("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 0), HorizontalAlignment = Enum.HorizontalAlignment.Center }, S.Rows)
@@ -669,24 +677,28 @@ S.Paint(fl, "line")
 local dot = S.C("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 4), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = S.Fixed.Dot, BorderSizePixel = 0 }, foot)
 S.Corner(dot, 3)
 S.Status = S.Text(foot, { Position = UDim2.fromOffset(12, 4), Size = UDim2.new(1, -140, 0, 14), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left }, 9)
-S.Text(foot, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.fromOffset(120, 14), BackgroundTransparency = 1, Text = "v2.0 / 凤凰", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Right }, 9)
+S.Text(foot, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 4), Size = UDim2.fromOffset(120, 14), BackgroundTransparency = 1, Text = "v3.0 / SONIC", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Right }, 9)
 function S.AddTab(name, sub, idx)
 	local page = S.C("Frame", { Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, BorderSizePixel = 0 }, nil)
 	S.C("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Center }, page)
 	S.pages[name] = page
 	S.PageH[page] = 0
-	local b = S.C("TextButton", { Size = UDim2.new(1, -8, 0, 38), BackgroundColor3 = Color3.fromRGB(246, 247, 250), BorderSizePixel = 0, Text = "", TextColor3 = S.Fixed.Ink, TextSize = 11, Font = S.Font, AutoButtonColor = false, ZIndex = 14 }, S.TabList)
+	local short = S.Short[name] or name
+	local mini = string.match(sub, "^%s*([^/]+)") or sub
+	mini = string.match(mini, "^%s*(.-)%s*$") or mini
+	local b = S.C("TextButton", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = Color3.fromRGB(246, 247, 250), BorderSizePixel = 0, Text = "", TextColor3 = S.Fixed.Ink, TextSize = 11, Font = S.Font, AutoButtonColor = false, ZIndex = 14 }, S.TabList)
 	S.Corner(b, 8)
-	S.Text(b, { Position = UDim2.fromOffset(8, 3), Size = UDim2.new(1, -16, 0, 16), BackgroundTransparency = 1, Text = string.format("%02d  %s", idx, name), TextColor3 = S.Fixed.Ink, TextSize = 10, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 15 }, 10)
-	S.Text(b, { Position = UDim2.fromOffset(8, 19), Size = UDim2.new(1, -16, 0, 14), BackgroundTransparency = 1, Text = sub, TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 15 }, 8)
-	local mark = S.C("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(2, 22), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0, Visible = false, ZIndex = 16 }, b)
+	local t1 = S.Text(b, { Position = UDim2.fromOffset(10, 2), Size = UDim2.new(1, -20, 0, 15), BackgroundTransparency = 1, Text = string.format("%02d   %s", idx, short), TextColor3 = S.Fixed.Ink, TextSize = 10, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 15 }, 10)
+	local t2 = S.Text(b, { Position = UDim2.fromOffset(10, 17), Size = UDim2.new(1, -20, 0, 11), BackgroundTransparency = 1, Text = mini, TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 15 }, 8)
+	local mark = S.C("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(2, 18), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0, Visible = false, ZIndex = 16 }, b)
 	S.Corner(mark, 1)
 	b.Activated:Connect(function() pcall(function() S.ShowTab(name) end) end)
-	table.insert(S.tabItems, { name = name, sub = sub, btn = b, mark = mark })
-	S.TabList.CanvasSize = UDim2.fromOffset(0, idx * 41 + 6)
+	pcall(function() S.Tooltip(b, name .. "  /  " .. sub) end)
+	table.insert(S.tabItems, { name = name, sub = sub, short = short, btn = b, mark = mark, t1 = t1, t2 = t2 })
 	return page
 end
 function S.ShowTab(name)
+	name = S.Alias[name] or name
 	local page = S.pages[name]
 	if not page then return end
 	for _, p in pairs(S.pages) do p.Parent = nil end
@@ -697,116 +709,169 @@ function S.ShowTab(name)
 	for _, it in ipairs(S.tabItems) do
 		pcall(function() it.mark.Visible = (it.name == name) end)
 	end
-	pcall(function() S.Status.Text = name .. "  /  绑定 " .. tostring(S.State.Bind) .. "  /  命令 " .. tostring(S.State.CommandBind) end)
+	pcall(function() S.Status.Text = (S.Short[name] or name) .. "  /  绑定 " .. tostring(S.State.Bind) .. "  /  命令 " .. tostring(S.State.CommandBind) end)
+end
+function S.ReflowMenu()
+	if not S.MenuHeads then return end
+	local h = 6
+	for _, g in ipairs(S.MenuHeads) do
+		local open, any = not S.Collapsed[g.cat], false
+		for _, it in ipairs(g.items) do if it.hit == nil then it.hit = true end; if it.hit and open then any = true end end
+		g.head.Parent = any and S.TabList or nil
+		if any then h = h + 19 end
+		for _, it in ipairs(g.items) do
+			local show = it.hit and open
+			it.btn.Parent = show and S.TabList or nil
+			if show then h = h + 33 end
+		end
+	end
+	S.TabList.CanvasSize = UDim2.fromOffset(0, h + 6)
+end
+function S.ToggleGroup(cat) S.Collapsed[cat] = not S.Collapsed[cat]; S.ReflowMenu() end
+function S.BuildMenu()
+	if S.MenuHeads then for _, g in ipairs(S.MenuHeads) do pcall(function() g.head:Destroy() end) end end
+	S.MenuHeads = {}
+	local byName = {}
+	for _, it in ipairs(S.tabItems) do byName[it.name] = it end
+	local order = 0
+	for gi, g in ipairs(S.Groups) do
+		local cat = g[1]
+		local head = S.C("TextButton", { Size = UDim2.new(1, -8, 0, 16), BackgroundTransparency = 1, BorderSizePixel = 0, Text = "", AutoButtonColor = false, ZIndex = 14 }, S.TabList)
+		S.Text(head, { Position = UDim2.fromOffset(10, 1), Size = UDim2.new(1, -20, 0, 14), BackgroundTransparency = 1, Text = string.format("%d   %s   ·", gi, cat), TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 15 }, 8)
+		local bar = S.C("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(2, 10), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0, ZIndex = 15 }, head); S.Corner(bar, 1)
+		order = order + 1; head.LayoutOrder = order
+		local items = {}
+		for _, nm in ipairs(g[2]) do
+			local it = byName[nm]
+			if it then order = order + 1; it.btn.LayoutOrder = order; it.btn.Parent = S.TabList; it.cat = cat; table.insert(items, it) end
+		end
+		head.Activated:Connect(function() pcall(function() S.ToggleGroup(cat) end) end)
+		table.insert(S.MenuHeads, { head = head, items = items, cat = cat })
+	end
+	S.ReflowMenu()
 end
 function S.OpenMain()
 	S.Win.Visible = true
 	S.Win.GroupTransparency = 1
 	S.Tw(S.Win, { GroupTransparency = 0 }, 0.32):Play()
 	S.Ready = true
-	pcall(function() S.Notify("凤凰", "已就绪 · 配置已回放 · 卡密通过", "Good") end)
-end
-function S.CloseMain()
-	S.Tw(S.Win, { GroupTransparency = 1 }, 0.22):Play()
-	S.Tk.delay(0.24, function() pcall(function() S.Win.Visible = false end) end)
-end
-S.Tk.delay(2.2, function()
-	pcall(function()
-		if not S.Ready and not S.KeyShown and not (S.Gate and S.Gate.Parent) then
-			S.Win.Visible = true
-			S.Win.GroupTransparency = 0
-			S.Err("启动看门狗：主窗已强制显示（校验门未弹出）")
-		end
-	end)
-end)
-S.Log("seg 06 ok")
--- >>>>>>>>>> 第 06 段结束 <<<<<<<<<<
+	pcall(function() S.Notify("SONIC", "已就绪 · 配置已回放 · 卡密通过", "Good") end)
 -- >>>>>>>>>> 第 07 段开始 <<<<<<<<<<
 S.KEY = "196203"
 function S.BuildIntro()
 	pcall(function() if S.Gate and S.Gate.Parent then S.Gate:Destroy() end end)
-	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 210 }, S.SG)
-	S.Gate, S.Intro, S.KeyLayer = layer, layer, layer
+	if S.State.Perf or S.State.Reduced then
+		S.Gate = nil
+		S.Try(S.ShowKey, "ShowKey")
+		return
+	end
+	local sp = S.State.AnimSpeed or 1
+	local dur = (S.State.AnimDur or 1.8) / 1.8
+	local fx = math.clamp(math.floor(S.State.FX or 3), 1, 3)
+	local function w(t) S.Tk.wait(math.max(0.02, t / sp * dur)) end
+	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, Active = false, ZIndex = 210 }, S.SG)
+	S.Gate, S.Intro = layer, layer
 	S.KeyShown = false
-	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(360, 230), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.02, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 211 }, layer)
-	S.GateCard = card
-	S.Corner(card, 16)
-	S.Stroke(card, 1.2, nil, 0.2)
-	S.GateStrip = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 16), Size = UDim2.fromOffset(0, 2), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0 }, card)
-	S.Corner(S.GateStrip, 1)
-	S.GateTi = S.Text(card, { Position = UDim2.fromOffset(16, 40), Size = UDim2.new(1, -32, 0, 46), BackgroundTransparency = 1, Text = "凤   凰", TextColor3 = S.Fixed.Ink, TextSize = 34, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 34)
-	S.GateSub = S.Text(card, { Position = UDim2.fromOffset(16, 90), Size = UDim2.new(1, -32, 0, 16), BackgroundTransparency = 1, Text = "沉 底   /   2.0", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 9)
-	S.GateTitle = S.Text(card, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 26), BackgroundTransparency = 1, Text = "凤凰 / 校验", TextColor3 = S.Fixed.Ink, TextSize = 18, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left }, 18)
-	S.GateLine = S.C("Frame", { Position = UDim2.fromOffset(16, 42), Size = UDim2.new(1, -32, 0, 1), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BackgroundTransparency = 0.6, BorderSizePixel = 0, Visible = false }, card)
-	S.Paint(S.GateLine, "line")
-	S.GateTip = S.Text(card, { Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 20), BackgroundTransparency = 1, Text = "一次比对，通过即进入", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.Font, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left }, 10)
-	local box = S.C("TextBox", { Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 0, 34), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "请输入卡密", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 14, Font = S.FontMono, ClearTextOnFocus = false, Visible = false }, card)
-	S.Corner(box, 8)
-	S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(210, 214, 226) }, box)
-	S.KeyBox = box
-	S.KeyReal, S.KeyBusy = "", false
-	S.Connect(box:GetPropertyChangedSignal("Text"), function()
-		if S.KeyBusy then return end
-		S.KeyBusy = true
-		local t = box.Text
-		local clean = t:gsub("%*", "")
-		if clean ~= "" then S.KeyReal = S.KeyReal .. clean
-		elseif #t < #S.KeyReal then S.KeyReal = string.sub(S.KeyReal, 1, #t) end
-		box.Text = string.rep("*", #S.KeyReal)
-		S.KeyBusy = false
-	end)
-	S.KeyHint = S.Text(card, { Position = UDim2.fromOffset(16, 118), Size = UDim2.new(1, -32, 0, 18), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, Visible = false }, 9)
-	S.OkBtn = S.Btn(card, UDim2.fromOffset(16, 144), UDim2.new(1, -32, 0, 30), "进入", function() S.CheckKey(S.KeyReal) end, "校验后进入主界面")
-	S.OkBtn.Visible = false
-	S.AgainBtn = S.Btn(card, UDim2.fromOffset(16, 182), UDim2.new(1, -32, 0, 26), "重播动画", function() S.KeyShown = false; S.BuildIntro() end)
-	S.AgainBtn.Visible = false
-	S.Text(card, { Position = UDim2.fromOffset(16, 212), Size = UDim2.new(1, -32, 0, 12), BackgroundTransparency = 1, Text = "李佳(yuh5710t)  ·  凤凰 2.0", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Center }, 8)
+	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.47, 0), Size = UDim2.fromOffset(430, 176), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.02, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 211 }, layer)
+	S.Corner(card, 18)
+	S.Stroke(card, 1.1, nil, 0.22)
+	local halo = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.30, 0), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 212 }, card)
+	S.Corner(halo, 999)
+	local rip = {}
+	for i = 1, fx do
+		local r = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.30, 0), Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 212 }, card)
+		S.Corner(r, 999)
+		S.C("UIStroke", { Thickness = 1.4, Color = S.Fixed.Accent, Transparency = 0.35 }, r)
+		rip[i] = r
+	end
+	local mark = S.Text(card, { Position = UDim2.fromOffset(16, 54), Size = UDim2.new(1, -32, 0, 48), BackgroundTransparency = 1, Text = "S  O  N  I  C", TextColor3 = S.Fixed.Ink, TextSize = 34, Font = S.Gothic, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 213 }, 34)
+	local band = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 108), Size = UDim2.fromOffset(0, 2), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0, ZIndex = 213 }, card)
+	S.Corner(band, 1)
+	S.C("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, S.Fixed.Accent), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)), ColorSequenceKeypoint.new(1, S.Fixed.Accent) }) }, band)
+	local sub = S.Text(card, { Position = UDim2.fromOffset(16, 118), Size = UDim2.new(1, -32, 0, 16), BackgroundTransparency = 1, Text = "代 号   ·   凤 凰", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.FontMono, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 213 }, 10)
+	local dots = {}
+	for i = 1, 3 do
+		local d = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, (i - 2) * 14, 0, 146), Size = UDim2.fromOffset(5, 5), BackgroundColor3 = S.Fixed.Accent, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 213 }, card)
+		S.Corner(d, 3)
+		dots[i] = d
+	end
 	S.Tw(card, { GroupTransparency = 0 }, 0.28):Play()
-	S.Tk.wait(0.16)
-	S.Tw(S.GateTi, { TextTransparency = 0 }, 0.30):Play()
-	S.Tw(S.GateSub, { TextTransparency = 0 }, 0.30):Play()
-	S.Tw(S.GateStrip, { Size = UDim2.fromOffset(320, 2) }, 0.42, Enum.EasingStyle.Quart):Play()
-	S.Tk.wait(0.36)
+	w(0.10)
+	S.Tw(mark, { TextTransparency = 0 }, 0.34, Enum.EasingStyle.Quart):Play()
+	S.Tw(band, { Size = UDim2.fromOffset(340, 2) }, 0.42, Enum.EasingStyle.Quart):Play()
+	for i = 1, fx do
+		local j = i
+		S.Tk.delay(0.09 * (j - 1), function()
+			pcall(function()
+				S.Tw(rip[j], { Size = UDim2.fromOffset(96, 96) }, 0.52, Enum.EasingStyle.Quad):Play()
+				local st = rip[j]:FindFirstChildOfClass("UIStroke")
+				if st then S.Tw(st, { Transparency = 1 }, 0.52):Play() end
+			end)
+		end)
+	end
+	for i = 1, 3 do
+		local j = i
+		S.Tk.delay(0.07 * (j - 1), function() pcall(function() S.Tw(dots[j], { BackgroundTransparency = 0 }, 0.20):Play() end) end)
+	end
+	S.Tw(sub, { TextTransparency = 0 }, 0.26):Play()
+	w(0.52)
+	S.Tw(card, { Position = UDim2.new(0.5, 0, 0.495, 0) }, 0.26, Enum.EasingStyle.Quad):Play()
+	w(0.16)
+	S.Tw(card, { GroupTransparency = 1 }, 0.30, Enum.EasingStyle.Quad):Play()
+	w(0.30)
+	pcall(function() layer:Destroy() end)
+	S.Gate, S.Intro = nil, nil
 	S.Try(S.ShowKey, "ShowKey")
 end
 function S.ShowKey()
-	if S.KeyShown then return end
+	if S.Ready or S.KeyShown then return end
 	S.KeyShown = true
-	if not (S.GateCard and S.GateCard.Parent) then
-		S.KeyShown = false
-		S.BuildIntro()
-		return
-	end
-	pcall(function()
-		S.Tw(S.GateTi, { TextTransparency = 1 }, 0.20):Play()
-		S.Tw(S.GateSub, { TextTransparency = 1 }, 0.20):Play()
-		S.GateTitle.TextTransparency = 0
-		S.GateTip.TextTransparency = 0
-		S.GateLine.Visible = true
-		S.KeyBox.Visible = true
-		S.KeyHint.Visible = true
-		S.OkBtn.Visible = true
-		S.AgainBtn.Visible = true
-	end)
+	pcall(function() if S.KeyLayer and S.KeyLayer.Parent then S.KeyLayer:Destroy() end end)
+	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, Active = false, ZIndex = 220 }, S.SG)
+	S.KeyLayer = layer
+	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.53, 0), Size = UDim2.fromOffset(348, 222), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.02, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 221 }, layer)
+	S.Corner(card, 16)
+	S.Stroke(card, 1.1, nil, 0.22)
+	S.Text(card, { Position = UDim2.fromOffset(16, 14), Size = UDim2.new(1, -32, 0, 30), BackgroundTransparency = 1, Text = "S O N I C", TextColor3 = S.Fixed.Ink, TextSize = 24, Font = S.Gothic, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 222 }, 24)
+	S.Text(card, { Position = UDim2.fromOffset(16, 44), Size = UDim2.new(1, -32, 0, 14), BackgroundTransparency = 1, Text = "A C C E S S   /   一 次 比 对", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 222 }, 9)
+	local ln = S.C("Frame", { Position = UDim2.fromOffset(16, 62), Size = UDim2.new(1, -32, 0, 1), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BackgroundTransparency = 0.5, BorderSizePixel = 0, ZIndex = 222 }, card)
+	S.Paint(ln, "line")
+	local box = S.C("TextBox", { Position = UDim2.fromOffset(16, 80), Size = UDim2.new(1, -32, 0, 36), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "输入访问码", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 14, Font = S.FontMono, ClearTextOnFocus = false, ZIndex = 222 }, card)
+	S.Corner(box, 8)
+	S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(210, 214, 226) }, box)
+	S.KeyBox = box
+	S.KeyHint = S.Text(card, { Position = UDim2.fromOffset(16, 120), Size = UDim2.new(1, -32, 0, 16), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 222 }, 9)
+	S.Btn(card, UDim2.fromOffset(16, 140), UDim2.new(1, -32, 0, 32), "进 入", function() S.CheckKey(box.Text) end, "校验后进入主界面")
+	S.Text(card, { Position = UDim2.fromOffset(16, 184), Size = UDim2.new(1, -32, 0, 14), BackgroundTransparency = 1, Text = "李佳(yuh5710t)   ·   SONIC 3.0   ·   凤凰", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 222 }, 8)
+	S.Tw(card, { GroupTransparency = 0, Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(360, 230) }, 0.36, Enum.EasingStyle.Quart):Play()
 end
 function S.CheckKey(real)
 	if tostring(real or "") ~= S.KEY then
-		S.KeyReal = ""
-		if S.KeyBox then S.KeyBox.Text = "" end
-		if S.KeyHint then S.KeyHint.Text = "未通过，再试一次" end
+		pcall(function()
+			if S.KeyBox then S.KeyBox.Text = "" end
+			if S.KeyHint then S.KeyHint.Text = "未通过 · 请重新输入" end
+		end)
 		return
 	end
-	pcall(function() if S.Gate and S.Gate.Parent then S.Gate:Destroy() end end)
-	S.Gate, S.GateCard, S.Intro, S.KeyLayer = nil, nil, nil, nil
-	S.Try(S.OpenMain, "OpenMain")
+	S.Try(function()
+		if S.KeyLayer and S.KeyLayer.Parent then
+			local c = S.KeyLayer:FindFirstChildOfClass("CanvasGroup")
+			if c then S.Tw(c, { GroupTransparency = 1, Position = UDim2.new(0.5, 0, 0.47, 0) }, 0.28, Enum.EasingStyle.Quad):Play() end
+		end
+	end, "KeyFade")
+	S.Tk.delay(0.30, function()
+		pcall(function() if S.KeyLayer and S.KeyLayer.Parent then S.KeyLayer:Destroy() end end)
+		S.KeyLayer = nil
+		S.Try(S.OpenMain, "OpenMain")
+	end)
 end
-S.Log("seg 07 ok / 纯门锁 + 加载动画 已就位")
+S.Log("seg 07 ok / 动画层与门锁层已分离")
 -- >>>>>>>>>> 第 07 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 08 段开始 <<<<<<<<<<
 local pg = S.AddTab("首页", "Home / 状态与快捷", 1)
 do
 	local e = S.Elem(pg, 86)
-	local c = S.Pane(e, 86, "凤凰 · 沉底")
+	local c = S.Pane(e, 86, "SONIC  /  凤凰")
 	S.Label(c, UDim2.fromOffset(12, 34), UDim2.new(1, -24, 0, 44), "高洁其名，沉静其形。亮雾为底、衬线为骨、细线为脉；不铺黑、不堆特效。菜单功能色锁定，换肤只改结构与底彩。", S.Fixed.Ink, 10)
 end
 do
@@ -1130,7 +1195,7 @@ do
 		local col = (i - 1) % 2
 		local row = math.floor((i - 1) / 2)
 		S.Btn(c, UDim2.new(0.5 * col, 12, 0, 34 + row * 30), UDim2.new(0.5, -16, 0, 26), k .. " 提示", function()
-			S.Notify("凤凰", k .. " 型通知演示 · 带进度线与动作按钮", k, function() S.ShowTab("命令") end)
+			S.Notify("SONIC", k .. " 型通知演示 · 带进度线与动作按钮", k, function() S.ShowTab("命令") end)
 		end)
 	end
 end
@@ -1230,11 +1295,11 @@ end
 S.Log("seg 15 ok")
 -- >>>>>>>>>> 第 15 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 16 段开始 <<<<<<<<<<
-local pg = S.AddTab("更新日志", "Changelog / 1.4", 9)
+local pg = S.AddTab("更新日志", "Changelog / 2.1", 9)
 do
 	local e = S.Elem(pg, 148)
-	local c = S.Pane(e, 148, "Changelog / 1.4")
-	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 112), "1.4  改名 凤凰；主窗缩到 540x350 并加 UIScale 档；\n     全部页面改流式布局 + 手动 Canvas，右侧不再溢出；\n     重做加载动画，亮雾薄板、衬线字、细线与三点，无黑幕；\n     校验门精简为纯门锁：一次比对，过就进；\n     新增萌妹 / 西格玛两类性格专区与 8 套按键皮肤；\n     补齐搜索、命令面板、右键菜单、Tooltip、Confirm、四型通知。\n1.3  修 nil 调用导致整份不启动；\n1.2  亮雾替换大黑底；1.1  双栏与换肤；1.0  首版。", S.Fixed.Ink, 9, S.FontMono)
+	local c = S.Pane(e, 148, "Changelog / 2.1")
+	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 112), "2.1  目录重排：5 类分组 + 短标签 + 可折叠 + 搜索联动；\n     1.4  改名 凤凰；主窗缩到 540x350 并加 UIScale 档；\n     全部页面改流式布局 + 手动 Canvas，右侧不再溢出；\n     重做加载动画，亮雾薄板、衬线字、细线与三点，无黑幕；\n     校验门精简为纯门锁：一次比对，过就进；\n     新增萌妹 / 西格玛两类性格专区与 8 套按键皮肤；\n     补齐搜索、命令面板、右键菜单、Tooltip、Confirm、四型通知。\n1.3  修 nil 调用导致整份不启动；\n1.2  亮雾替换大黑底；1.1  双栏与换肤；1.0  首版。", S.Fixed.Ink, 9, S.FontMono)
 end
 local pg2 = S.AddTab("关于", "Credits / 署名", 10)
 do
@@ -1353,7 +1418,7 @@ function S.ApplyScheme(k)
 	S.Set("Val", s.v)
 	S.Set("Mode", s.s)
 	S.ApplyPalette()
-	S.Notify("凤凰", "配色方案「" .. s.n .. "」已整套应用", "Good")
+	S.Notify("SONIC", "配色方案「" .. s.n .. "」已整套应用", "Good")
 end
 local moe = { {255,196,214},{255,222,186},{224,196,244},{196,232,226},{255,236,210},{246,186,206},{214,220,250},{238,206,238} }
 local sig = { {186,206,224},{158,188,206},{120,166,190},{206,198,172},{176,196,200},{142,176,186},{198,186,150},{168,196,216} }
@@ -1418,7 +1483,7 @@ do
 			S.Set("AnimSpeed", 2)
 		end
 		S.Apply()
-		S.Notify("凤凰", v and "性能模式：动效 / 提示 / 水印已关" or "已恢复完整动效", "Info")
+		S.Notify("SONIC", v and "性能模式：动效 / 提示 / 水印已关" or "已恢复完整动效", "Info")
 	end
 	S.Toggle(c, UDim2.fromOffset(12, 272), 0.46, "性能模式", function() return S.State.Perf end, S.PerfMode)
 	S.Btn(c, UDim2.new(0.5, 4, 0, 272), UDim2.new(0.5, -16, 0, 28), "重播加载动画", function() S.BuildIntro() end)
@@ -1430,27 +1495,188 @@ S.TopBtns = {}
 for _, o in ipairs(S.TopBar:GetChildren()) do
 	if o:IsA("TextButton") and (o.Text == "命令" or o.Text == "收起" or o.Text == "关闭") then table.insert(S.TopBtns, o) end
 end
-S.ExpandBtn = S.Btn(S.TopBar, UDim2.new(1, -54, 0, 12), UDim2.fromOffset(42, 26), "展开", function() S.Minimize() end, "从最小化恢复")
+S.ExpandBtn = S.Btn(S.TopBar, UDim2.new(1, -54, 0, 12), UDim2.fromOffset(42, 26), "展开", function() S.Minimize() end, "从胶囊恢复")
 S.ExpandBtn.Visible = false
-function S.Minimize()
-	S.minimized = not S.minimized
+S.Cap = S.C("Frame", { Position = UDim2.fromOffset(10, 2), Size = UDim2.fromOffset(196, 40), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 20 }, S.Win)
+S.CapTitle = S.Text(S.Cap, { Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(110, 20), BackgroundTransparency = 1, Text = "S O N I C", TextColor3 = S.Fixed.Ink, TextSize = 15, Font = S.Gothic, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 21 }, 15)
+S.CapSub = S.Text(S.Cap, { Position = UDim2.fromOffset(8, 22), Size = UDim2.fromOffset(110, 14), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 21 }, 8)
+S.CapDots = {}
+for i = 1, 3 do
+	local d = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 30 + (i - 2) * 10, 0.5, 0), Size = UDim2.fromOffset(5, 5), BackgroundColor3 = S.Fixed.Dot, BorderSizePixel = 0, ZIndex = 21 }, S.Cap)
+	S.Corner(d, 3)
+	S.CapDots[i] = d
+end
+function S.SkinCap()
 	pcall(function()
-		S.Body.Visible = not S.minimized
-		S.TabBar.Visible = not S.minimized
-		S.Foot.Visible = not S.minimized
-		S.Search.Visible = not S.minimized
-		S.ExpandBtn.Visible = S.minimized
-		for _, b in ipairs(S.TopBtns) do b.Visible = not S.minimized end
-		S.Tw(S.Win, { Size = S.minimized and UDim2.fromOffset(216, 44) or UDim2.fromOffset(540, 350) }, 0.28, Enum.EasingStyle.Quart):Play()
+		local sk = S.Skin()
+		S.CapSub.Text = sk.name .. "  /  " .. sk.side
+		if S.minimized then
+			S.Win.BackgroundColor3 = sk.bg
+			if S.WinStroke then S.WinStroke.Color = sk.border end
+			if S.WinCorner then S.WinCorner.CornerRadius = UDim.new(0, math.min(sk.radius, 20)) end
+		else
+			S.Win.BackgroundColor3 = S.Palette().Bg
+		end
 	end)
 end
-S.Log("seg 18 ok / 凤凰 真最小化")
+pcall(function()
+	S.WinCorner = S.Win:FindFirstChildOfClass("UICorner")
+	S.WinStroke = S.Win:FindFirstChildOfClass("UIStroke")
+end)
+function S.MinFX()
+	if S.State.Perf or S.State.Reduced then return end
+	local fx = math.clamp(math.floor(S.State.FX or 3), 1, 3)
+	local L = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, Active = false, ZIndex = 180 }, S.SG)
+	local bar = S.C("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(0, 2), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0, ZIndex = 181 }, L)
+	S.Corner(bar, 1)
+	S.C("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, S.Fixed.Accent), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 255, 255)), ColorSequenceKeypoint.new(1, S.Fixed.Accent) }) }, bar)
+	S.Tw(bar, { Size = UDim2.new(1, 0, 0, 2), BackgroundTransparency = 1 }, 0.46, Enum.EasingStyle.Quart):Play()
+	for i = 1, fx do
+		local r = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 181 }, L)
+		S.Corner(r, 999)
+		local st = S.C("UIStroke", { Thickness = 1.6, Color = S.Fixed.Accent, Transparency = 0.4 }, r)
+		S.Tk.delay(0.08 * (i - 1), function()
+			pcall(function()
+				S.Tw(r, { Size = UDim2.fromOffset(220, 220) }, 0.48, Enum.EasingStyle.Quad):Play()
+				S.Tw(st, { Transparency = 1 }, 0.48):Play()
+			end)
+		end)
+	end
+	local glyph = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = S.Fixed.Accent, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 181 }, L)
+	S.Corner(glyph, 3)
+	S.Tw(glyph, { Rotation = 180, BackgroundTransparency = 1, Size = UDim2.fromOffset(34, 34) }, 0.50, Enum.EasingStyle.Quart):Play()
+	for i = 1, 3 do
+		local j = i
+		S.Tk.delay(0.10 + 0.07 * (j - 1), function()
+			pcall(function() S.Tw(S.CapDots[j], { Size = UDim2.fromOffset(8, 8) }, 0.16):Play() end)
+		end)
+		S.Tk.delay(0.30 + 0.07 * (j - 1), function()
+			pcall(function() S.Tw(S.CapDots[j], { Size = UDim2.fromOffset(5, 5) }, 0.16):Play() end)
+		end)
+	end
+	if S.WinStroke then
+		S.Tw(S.WinStroke, { Transparency = 0 }, 0.18):Play()
+		S.Tk.delay(0.28, function() pcall(function() S.Tw(S.WinStroke, { Transparency = 0.35 }, 0.30):Play() end) end)
+	end
+	S.Tk.delay(0.72, function() pcall(function() L:Destroy() end) end)
+end
+function S.Minimize()
+	S.minimized = not S.minimized
+	local small = S.minimized
+	pcall(function()
+		S.MinFX()
+		S.Body.Visible = not small
+		S.TabBar.Visible = not small
+		S.Foot.Visible = not small
+		S.Search.Visible = not small
+		S.Cap.Visible = small
+		S.ExpandBtn.Visible = small
+		for _, b in ipairs(S.TopBtns) do b.Visible = not small end
+		S.Tw(S.Win, { Size = small and UDim2.fromOffset(216, 44) or UDim2.fromOffset(540, 350) }, 0.34, Enum.EasingStyle.Quart):Play()
+		S.SkinCap()
+		S.Notify("SONIC", small and "已收起为胶囊" or "已展开", "Info")
+	end)
+end
+S.Log("seg 18 ok / 胶囊皮肤 + 七段组合特效")
 -- >>>>>>>>>> 第 18 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 19 段开始 <<<<<<<<<<
+function S.SetActive(name)
+	for _, it in ipairs(S.tabItems) do
+		local on = it.name == name
+		pcall(function()
+			it.mark.Visible = on
+			it.btn.BackgroundColor3 = on and S.Skin().hi or Color3.fromRGB(246, 247, 250)
+			it.t1.Font = on and Enum.Font.GothamBold or S.Font
+			it.t1.TextColor3 = on and S.Fixed.Ink or S.Fixed.Sub
+			it.t2.TextColor3 = S.Fixed.Sub
+		end)
+	end
+end
+function S.ReflowMenu()
+	if not S.MenuHeads then return end
+	local h = 4
+	for _, g in ipairs(S.MenuHeads) do
+		local open, any = not S.Collapsed[g.cat], false
+		for _, it in ipairs(g.items) do
+			if it.hit == nil then it.hit = true end
+			if it.hit and open then any = true end
+		end
+		g.head.Visible = any
+		if any then h = h + 20 end
+		for _, it in ipairs(g.items) do
+			local show = it.hit and open
+			it.btn.Visible = show
+			if show then h = h + 30 end
+		end
+	end
+	S.TabList.CanvasSize = UDim2.fromOffset(0, h + 10)
+end
+function S.ToggleGroup(cat)
+	S.Collapsed[cat] = not S.Collapsed[cat]
+	pcall(function()
+		for _, g in ipairs(S.MenuHeads or {}) do
+			if g.cat == cat and g.arrow then g.arrow.Text = S.Collapsed[cat] and "+" or "−" end
+		end
+	end)
+	S.ReflowMenu()
+end
+function S.BuildMenu()
+	if S.MenuHeads then for _, g in ipairs(S.MenuHeads) do pcall(function() g.head:Destroy() end) end end
+	S.MenuHeads = {}
+	local byName = {}
+	for _, it in ipairs(S.tabItems) do byName[it.name] = it end
+	local order = 0
+	for gi, g in ipairs(S.Groups) do
+		local cat = g[1]
+		local head = S.C("TextButton", { Size = UDim2.new(1, -8, 0, 18), BackgroundTransparency = 1, BorderSizePixel = 0, Text = "", AutoButtonColor = false, ZIndex = 14 }, S.TabList)
+		S.Text(head, { Position = UDim2.fromOffset(10, 2), Size = UDim2.new(1, -40, 0, 14), BackgroundTransparency = 1, Text = string.format("%d   %s", gi, cat), TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 15 }, 9)
+		local arrow = S.Text(head, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 2), Size = UDim2.fromOffset(18, 14), BackgroundTransparency = 1, Text = "−", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 15 }, 10)
+		local hair = S.C("Frame", { Position = UDim2.fromOffset(8, 17), Size = UDim2.new(1, -16, 0, 1), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 15 }, head)
+		S.Paint(hair, "line")
+		order = order + 1
+		head.LayoutOrder = order
+		local items = {}
+		for _, nm in ipairs(g[2]) do
+			local it = byName[nm]
+			if it then
+				order = order + 1
+				it.btn.LayoutOrder = order
+				it.btn.Size = UDim2.new(1, -8, 0, 28)
+				it.btn.Visible = true
+				it.cat = cat
+				table.insert(items, it)
+				pcall(function()
+					S.Connect(it.btn.MouseEnter, function()
+						pcall(function() if S.curTab ~= it.name then it.btn.BackgroundColor3 = Color3.fromRGB(236, 239, 246) end end)
+					end)
+					S.Connect(it.btn.MouseLeave, function()
+						pcall(function() if S.curTab ~= it.name then it.btn.BackgroundColor3 = Color3.fromRGB(246, 247, 250) end end)
+					end)
+				end)
+			end
+		end
+		head.Activated:Connect(function() pcall(function() S.ToggleGroup(cat) end) end)
+		table.insert(S.MenuHeads, { head = head, arrow = arrow, items = items, cat = cat })
+	end
+	S.ReflowMenu()
+	pcall(function() S.SetActive(S.curTab or "首页") end)
+end
+function S.RebindShow()
+	local _showOld = S.ShowTab
+	function S.ShowTab(n)
+		_showOld(n)
+		pcall(function() S.SetActive(S.curTab) end)
+	end
+end
+S.RebindShow()
+S.Log("seg 19 ok / 菜单按近年侧栏做法重排")
+-- >>>>>>>>>> 第 19 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 20 段开始 <<<<<<<<<<
 S.Apply()
 if S.SkinLabel then
 	S.SkinLabel.Text = "当前皮肤  " .. S.Skin().name .. " / " .. S.Skin().side
 end
+S.BuildMenu()
 S.ShowTab("首页")
 S.Save()
 S.Unload = S.Unload
@@ -1478,5 +1704,5 @@ S.Tk.delay(4, function()
 		S.Try(S.OpenMain, "OpenMain")
 	end
 end)
-S.Log("seg 19 ok / 凤凰 就绪 / 校验已就绪")
--- >>>>>>>>>> 第 19 段结束 <<<<<<<<<<
+S.Log("seg 20 ok / SONIC 就绪 / 校验已就绪")
+-- >>>>>>>>>> 第 20 段结束 <<<<<<<<<<
