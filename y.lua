@@ -710,16 +710,9 @@ function S.CloseMain()
 	S.Tw(S.Win, { GroupTransparency = 1 }, 0.22):Play()
 	S.Tk.delay(0.24, function() pcall(function() S.Win.Visible = false end) end)
 end
-function S.Minimize()
-	S.minimized = not S.minimized
-	pcall(function()
-		S.Tw(S.Body, { Size = S.minimized and UDim2.new(1, -160, 0, 0) or UDim2.new(1, -160, 1, -88) }, 0.22):Play()
-		S.Tw(S.TabBar, { Size = S.minimized and UDim2.fromOffset(132, 0) or UDim2.fromOffset(132, 258) }, 0.22):Play()
-	end)
-end
 S.Tk.delay(2.2, function()
 	pcall(function()
-		if not S.Ready and not S.KeyShown then
+		if not S.Ready and not S.KeyShown and not (S.Gate and S.Gate.Parent) then
 			S.Win.Visible = true
 			S.Win.GroupTransparency = 0
 			S.Err("启动看门狗：主窗已强制显示（校验门未弹出）")
@@ -729,7 +722,85 @@ end)
 S.Log("seg 06 ok")
 -- >>>>>>>>>> 第 06 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 07 段开始 <<<<<<<<<<
-S.Log("seg 07 ok")
+S.KEY = "196203"
+function S.BuildIntro()
+	pcall(function() if S.Gate and S.Gate.Parent then S.Gate:Destroy() end end)
+	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 210 }, S.SG)
+	S.Gate, S.Intro, S.KeyLayer = layer, layer, layer
+	S.KeyShown = false
+	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(360, 230), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.02, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 211 }, layer)
+	S.GateCard = card
+	S.Corner(card, 16)
+	S.Stroke(card, 1.2, nil, 0.2)
+	S.GateStrip = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 16), Size = UDim2.fromOffset(0, 2), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0 }, card)
+	S.Corner(S.GateStrip, 1)
+	S.GateTi = S.Text(card, { Position = UDim2.fromOffset(16, 40), Size = UDim2.new(1, -32, 0, 46), BackgroundTransparency = 1, Text = "凤   凰", TextColor3 = S.Fixed.Ink, TextSize = 34, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 34)
+	S.GateSub = S.Text(card, { Position = UDim2.fromOffset(16, 90), Size = UDim2.new(1, -32, 0, 16), BackgroundTransparency = 1, Text = "沉 底   /   2.0", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 9)
+	S.GateTitle = S.Text(card, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 26), BackgroundTransparency = 1, Text = "凤凰 / 校验", TextColor3 = S.Fixed.Ink, TextSize = 18, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left }, 18)
+	S.GateLine = S.C("Frame", { Position = UDim2.fromOffset(16, 42), Size = UDim2.new(1, -32, 0, 1), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BackgroundTransparency = 0.6, BorderSizePixel = 0, Visible = false }, card)
+	S.Paint(S.GateLine, "line")
+	S.GateTip = S.Text(card, { Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 20), BackgroundTransparency = 1, Text = "一次比对，通过即进入", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.Font, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left }, 10)
+	local box = S.C("TextBox", { Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 0, 34), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "请输入卡密", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 14, Font = S.FontMono, ClearTextOnFocus = false, Visible = false }, card)
+	S.Corner(box, 8)
+	S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(210, 214, 226) }, box)
+	S.KeyBox = box
+	S.KeyReal, S.KeyBusy = "", false
+	S.Connect(box:GetPropertyChangedSignal("Text"), function()
+		if S.KeyBusy then return end
+		S.KeyBusy = true
+		local t = box.Text
+		local clean = t:gsub("%*", "")
+		if clean ~= "" then S.KeyReal = S.KeyReal .. clean
+		elseif #t < #S.KeyReal then S.KeyReal = string.sub(S.KeyReal, 1, #t) end
+		box.Text = string.rep("*", #S.KeyReal)
+		S.KeyBusy = false
+	end)
+	S.KeyHint = S.Text(card, { Position = UDim2.fromOffset(16, 118), Size = UDim2.new(1, -32, 0, 18), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono, Visible = false }, 9)
+	S.OkBtn = S.Btn(card, UDim2.fromOffset(16, 144), UDim2.new(1, -32, 0, 30), "进入", function() S.CheckKey(S.KeyReal) end, "校验后进入主界面")
+	S.OkBtn.Visible = false
+	S.AgainBtn = S.Btn(card, UDim2.fromOffset(16, 182), UDim2.new(1, -32, 0, 26), "重播动画", function() S.KeyShown = false; S.BuildIntro() end)
+	S.AgainBtn.Visible = false
+	S.Text(card, { Position = UDim2.fromOffset(16, 212), Size = UDim2.new(1, -32, 0, 12), BackgroundTransparency = 1, Text = "李佳(yuh5710t)  ·  凤凰 2.0", TextColor3 = S.Fixed.Sub, TextSize = 8, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Center }, 8)
+	S.Tw(card, { GroupTransparency = 0 }, 0.28):Play()
+	S.Tk.wait(0.16)
+	S.Tw(S.GateTi, { TextTransparency = 0 }, 0.30):Play()
+	S.Tw(S.GateSub, { TextTransparency = 0 }, 0.30):Play()
+	S.Tw(S.GateStrip, { Size = UDim2.fromOffset(320, 2) }, 0.42, Enum.EasingStyle.Quart):Play()
+	S.Tk.wait(0.36)
+	S.Try(S.ShowKey, "ShowKey")
+end
+function S.ShowKey()
+	if S.KeyShown then return end
+	S.KeyShown = true
+	if not (S.GateCard and S.GateCard.Parent) then
+		S.KeyShown = false
+		S.BuildIntro()
+		return
+	end
+	pcall(function()
+		S.Tw(S.GateTi, { TextTransparency = 1 }, 0.20):Play()
+		S.Tw(S.GateSub, { TextTransparency = 1 }, 0.20):Play()
+		S.GateTitle.TextTransparency = 0
+		S.GateTip.TextTransparency = 0
+		S.GateLine.Visible = true
+		S.KeyBox.Visible = true
+		S.KeyHint.Visible = true
+		S.OkBtn.Visible = true
+		S.AgainBtn.Visible = true
+	end)
+end
+function S.CheckKey(real)
+	if tostring(real or "") ~= S.KEY then
+		S.KeyReal = ""
+		if S.KeyBox then S.KeyBox.Text = "" end
+		if S.KeyHint then S.KeyHint.Text = "未通过，再试一次" end
+		return
+	end
+	pcall(function() if S.Gate and S.Gate.Parent then S.Gate:Destroy() end end)
+	S.Gate, S.GateCard, S.Intro, S.KeyLayer = nil, nil, nil, nil
+	S.Try(S.OpenMain, "OpenMain")
+end
+S.Log("seg 07 ok / 纯门锁 + 加载动画 已就位")
 -- >>>>>>>>>> 第 07 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 08 段开始 <<<<<<<<<<
 local pg = S.AddTab("首页", "Home / 状态与快捷", 1)
@@ -942,11 +1013,8 @@ do
 end
 do
 	local e = S.Elem(pg, 62)
-	local c = S.Pane(e, 62, "高级 / Admin")
-	S.Btn(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 26), "解锁全部皮肤与指令（校验后可用）", function()
-		S.Admin = true
-		S.Notify("按键皮肤", "ADMIN 已解锁 · 8 套皮肤全开放", "Good")
-	end)
+	local c = S.Pane(e, 62, "皮肤 / 跳转")
+	S.Btn(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 26), "打开配色方案", function() S.ShowTab("配色方案") end)
 end
 S.Log("seg 11 ok")
 -- >>>>>>>>>> 第 11 段结束 <<<<<<<<<<
@@ -1133,7 +1201,7 @@ end
 S.Log("seg 14 ok")
 -- >>>>>>>>>> 第 14 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 15 段开始 <<<<<<<<<<
-local pg = S.AddTab("命令", "Commands / 高级卡密", 8)
+local pg = S.AddTab("命令", "Commands / 指令列表", 8)
 do
 	local e = S.Elem(pg, 84)
 	local c = S.Pane(e, 84, "命令面板 / 指令输入")
@@ -1148,8 +1216,8 @@ do
 end
 do
 	local e = S.Elem(pg, 118)
-	local c = S.Pane(e, 118, "高级指令 / 格式说明")
-	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 82), "指令 = 卡密 + : + 动作\nadmin 解锁全权限 · config 直达配置\nreplay 重播动画 · skin=名称 指定皮肤\nscheme=名称 指定配色方案", S.Fixed.Ink, 9, S.FontMono)
+	local c = S.Pane(e, 118, "门锁 / 纯校验")
+	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 82), "卡密只做一次比对，通过即进入主界面。\n无附加指令 · 无权限分级 · 不联网 · 不记录。\n命令面板走 F2，与门锁无关；动画可在「UI 指数」页重播。", S.Fixed.Ink, 9, S.FontMono)
 end
 do
 	local e = S.Elem(pg, 92)
@@ -1157,7 +1225,7 @@ do
 	S.Btn(c, UDim2.fromOffset(12, 34), UDim2.new(0.5, -16, 0, 26), "整套萌化", function() S.RunCommand("moe") end)
 	S.Btn(c, UDim2.new(0.5, 4, 0, 34), UDim2.new(0.5, -16, 0, 26), "整套西格玛", function() S.RunCommand("sigma") end)
 	S.Btn(c, UDim2.fromOffset(12, 64), UDim2.new(0.5, -16, 0, 24), "重播动画", function() S.RunCommand("replay") end)
-	S.Btn(c, UDim2.new(0.5, 4, 0, 64), UDim2.new(0.5, -16, 0, 24), "ADMIN 解锁", function() S.Admin = true; S.Notify("命令", "ADMIN 已解锁", "Good") end)
+	S.Btn(c, UDim2.new(0.5, 4, 0, 64), UDim2.new(0.5, -16, 0, 24), "回到首页", function() S.ShowTab("首页") end)
 end
 S.Log("seg 15 ok")
 -- >>>>>>>>>> 第 15 段结束 <<<<<<<<<<
@@ -1166,7 +1234,7 @@ local pg = S.AddTab("更新日志", "Changelog / 1.4", 9)
 do
 	local e = S.Elem(pg, 148)
 	local c = S.Pane(e, 148, "Changelog / 1.4")
-	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 112), "1.4  改名 凤凰；主窗缩到 540x350 并加 UIScale 档；\n     全部页面改流式布局 + 手动 Canvas，右侧不再溢出；\n     重做加载动画，亮雾薄板、衬线字、细线与三点，无黑幕；\n     新增校验门与高级指令系统；\n     新增萌妹 / 西格玛两类性格专区与 8 套按键皮肤；\n     补齐搜索、命令面板、右键菜单、Tooltip、Confirm、四型通知。\n1.3  修 nil 调用导致整份不启动；\n1.2  亮雾替换大黑底；1.1  双栏与换肤；1.0  首版。", S.Fixed.Ink, 9, S.FontMono)
+	S.Label(c, UDim2.fromOffset(12, 32), UDim2.new(1, -24, 0, 112), "1.4  改名 凤凰；主窗缩到 540x350 并加 UIScale 档；\n     全部页面改流式布局 + 手动 Canvas，右侧不再溢出；\n     重做加载动画，亮雾薄板、衬线字、细线与三点，无黑幕；\n     校验门精简为纯门锁：一次比对，过就进；\n     新增萌妹 / 西格玛两类性格专区与 8 套按键皮肤；\n     补齐搜索、命令面板、右键菜单、Tooltip、Confirm、四型通知。\n1.3  修 nil 调用导致整份不启动；\n1.2  亮雾替换大黑底；1.1  双栏与换肤；1.0  首版。", S.Fixed.Ink, 9, S.FontMono)
 end
 local pg2 = S.AddTab("关于", "Credits / 署名", 10)
 do
@@ -1335,13 +1403,13 @@ end
 local pg2 = S.AddTab("UI 指数", "Metrics / 全面可调", 12)
 do
 	local e = S.Elem(pg2, 306)
-	local c = S.Pane(e, 306, "UI 指数 / 性能 · 动画 · 校验 · 清晰度")
+	local c = S.Pane(e, 306, "UI 指数 / 性能 · 动画 · 外观 · 清晰度")
 	S.Slider(c, UDim2.fromOffset(12, 34), 0.94, "界面缩放 Scale", function() return S.State.Scale end, function(v) S.Set("Scale", v) end, 0.6, 1.4)
 	S.Slider(c, UDim2.fromOffset(12, 68), 0.94, "字号倍率 Text", function() return S.State.TextScale end, function(v) S.Set("TextScale", v) end, 0.8, 1.6)
 	S.Slider(c, UDim2.fromOffset(12, 102), 0.94, "动画时长 AnimDur", function() return S.State.AnimDur end, function(v) S.Set("AnimDur", v) end, 0.8, 3.2)
 	S.Slider(c, UDim2.fromOffset(12, 136), 0.94, "动画速度 AnimSpeed", function() return S.State.AnimSpeed end, function(v) S.Set("AnimSpeed", v) end, 0.5, 2.5)
 	S.Slider(c, UDim2.fromOffset(12, 170), 0.94, "通知上限 ToastMax", function() return S.State.ToastMax end, function(v) S.Set("ToastMax", v) end, 1, 6)
-	S.Slider(c, UDim2.fromOffset(12, 204), 0.94, "校验容错 KeyTries", function() return S.State.KeyTries end, function(v) S.Set("KeyTries", v) end, 1, 8)
+	S.Slider(c, UDim2.fromOffset(12, 204), 0.94, "圆角 Corner", function() return S.State.Corner end, function(v) S.Set("Corner", v) end, 8, 30)
 	S.Slider(c, UDim2.fromOffset(12, 238), 0.94, "布局密度 Density", function() return S.State.Density end, function(v) S.Set("Density", v) end, 1, 3)
 	function S.PerfMode(v)
 		S.Set("Perf", v)
@@ -1376,116 +1444,7 @@ function S.Minimize()
 		S.Tw(S.Win, { Size = S.minimized and UDim2.fromOffset(216, 44) or UDim2.fromOffset(540, 350) }, 0.28, Enum.EasingStyle.Quart):Play()
 	end)
 end
-function S.BuildIntro()
-	pcall(function() if S.Intro and S.Intro.Parent then S.Intro:Destroy() end end)
-	local dur = S.State.AnimDur or 1.8
-	local sp = S.State.AnimSpeed or 1
-	local function w(t) S.Tk.wait(t / sp * (dur / 1.8)) end
-	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200 }, S.SG)
-	S.Intro = layer
-	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.47, 0), Size = UDim2.fromOffset(420, 170), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.02, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 201 }, layer)
-	S.Corner(card, 18)
-	S.Stroke(card, 1.2, nil, 0.25)
-	local strip = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), Size = UDim2.fromOffset(0, 2), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0 }, card)
-	S.Corner(strip, 1)
-	local ti = S.Text(card, { Position = UDim2.fromOffset(20, 38), Size = UDim2.new(1, -40, 0, 50), BackgroundTransparency = 1, Text = "凤   凰", TextColor3 = S.Fixed.Ink, TextSize = 36, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 36)
-	local sub = S.Text(card, { Position = UDim2.fromOffset(20, 92), Size = UDim2.new(1, -40, 0, 18), BackgroundTransparency = 1, Text = "沉 底   ·   全 面 升 级", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.FontMono, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 10)
-	local state = S.Text(card, { Position = UDim2.fromOffset(20, 116), Size = UDim2.new(1, -40, 0, 16), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Accent, TextSize = 10, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Center }, 10)
-	local dots = {}
-	for i = 1, 4 do
-		local d = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, (i - 2.5) * 16, 0, 140), Size = UDim2.fromOffset(5, 5), BackgroundColor3 = S.Fixed.Accent, BackgroundTransparency = 1, BorderSizePixel = 0 }, card)
-		S.Corner(d, 3)
-		dots[i] = d
-	end
-	local sig = S.Text(card, { Position = UDim2.fromOffset(20, 152), Size = UDim2.new(1, -40, 0, 12), BackgroundTransparency = 1, Text = "李佳(yuh5710t)  ·  凤凰 2.0", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.Font, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 9)
-	S.Tw(card, { GroupTransparency = 0 }, 0.30):Play()
-	w(0.16)
-	S.Tw(ti, { TextTransparency = 0, TextSize = 40 }, 0.42):Play()
-	S.Tw(strip, { Size = UDim2.fromOffset(360, 2) }, 0.50, Enum.EasingStyle.Quart):Play()
-	w(0.20)
-	S.Tw(sub, { TextTransparency = 0 }, 0.28):Play()
-	local words = { "初始化", "校验", "构建", "就绪" }
-	for i = 1, 4 do
-		state.Text = words[i] .. "   " .. tostring(i * 25) .. "%"
-		S.Tw(dots[i], { BackgroundTransparency = 0 }, 0.16):Play()
-		w(0.13)
-	end
-	S.Tw(sig, { TextTransparency = 0 }, 0.26):Play()
-	S.Tw(card, { Position = UDim2.new(0.5, 0, 0.50, 0) }, 0.32):Play()
-	w(0.26)
-	S.Tw(card, { GroupTransparency = 1 }, 0.30):Play()
-	w(0.32)
-	pcall(function() layer:Destroy() end)
-	S.Intro = nil
-	S.Try(S.ShowKey, "ShowKey")
-end
-S.KEY = "196203"
-function S.ShowKey()
-	S.KeyShown = true
-	if S.State.SaveKey and S.State.Key == S.KEY then S.OpenMain(); return end
-	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 210 }, S.SG)
-	S.KeyLayer = layer
-	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(360, 230), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.03, GroupTransparency = 0, BorderSizePixel = 0, ZIndex = 211 }, layer)
-	S.Corner(card, 16)
-	S.Stroke(card, 1.2, nil, 0.2)
-	local ln = S.C("Frame", { Size = UDim2.new(1, -32, 0, 1), Position = UDim2.fromOffset(16, 44), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BorderSizePixel = 0 }, card)
-	S.Paint(ln, "line")
-	S.Text(card, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 28), BackgroundTransparency = 1, Text = "凤凰 / 校验", TextColor3 = S.Fixed.Ink, TextSize = 19, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 19)
-	S.Text(card, { Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 22), BackgroundTransparency = 1, Text = "请输入约定卡密以进入  ·  支持高级指令", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left }, 10)
-	local box = S.C("TextBox", { Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 0, 34), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "请输入卡密", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 14, Font = S.FontMono, ClearTextOnFocus = false }, card)
-	S.Corner(box, 8)
-	S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(210, 214, 226) }, box)
-	S.KeyBox = box
-	S.KeyReal = ""
-	S.KeyBusy = false
-	S.KeyFails = 0
-	S.Connect(box:GetPropertyChangedSignal("Text"), function()
-		if S.KeyBusy then return end
-		S.KeyBusy = true
-		local t = box.Text
-		local clean = t:gsub("%*", "")
-		if clean ~= "" then S.KeyReal = S.KeyReal .. clean
-		elseif #t < #S.KeyReal then S.KeyReal = string.sub(S.KeyReal, 1, #t) end
-		box.Text = string.rep("*", #S.KeyReal)
-		S.KeyBusy = false
-	end)
-	S.KeyHint = S.Text(card, { Position = UDim2.fromOffset(16, 116), Size = UDim2.new(1, -32, 0, 20), BackgroundTransparency = 1, Text = "指令格式：卡密 + : + 动作（见命令页）", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono }, 9)
-	S.Toggle(card, UDim2.fromOffset(16, 148), 0.44, "记住卡密", function() return S.State.SaveKey end, function(v) S.Set("SaveKey", v) end)
-	S.Btn(card, UDim2.new(0.5, 4, 0, 148), UDim2.fromOffset(160, 28), "确认进入", function() S.CheckKey(S.KeyReal) end, "卡密或高级指令")
-	S.Btn(card, UDim2.fromOffset(16, 184), UDim2.new(1, -32, 0, 28), "重播加载动画", function()
-		pcall(function() layer:Destroy() end)
-		S.KeyShown = false
-		S.BuildIntro()
-	end)
-end
-function S.CheckKey(real)
-	real = tostring(real or "")
-	local K = S.KEY
-	if real == K or string.sub(real, 1, 7) == K .. ":" then
-		S.State.Key = K
-		S.Save()
-		pcall(function() if S.KeyLayer then S.KeyLayer:Destroy() end end)
-		S.OpenMain()
-		if real == K then return end
-		S.Admin = true
-		local cmd = string.sub(real, 8)
-		if cmd == "admin" then S.Notify("凤凰", "ADMIN 已解锁 · 全部方案与指令可用", "Good")
-		elseif cmd == "unload" then S.Unload()
-		elseif cmd == "replay" then S.BuildIntro()
-		elseif cmd == "config" or cmd == "配置" then S.ShowTab("配置")
-		elseif string.sub(cmd, 1, 5) == "skin=" then S.SetSkin(string.sub(cmd, 6))
-		elseif string.sub(cmd, 1, 7) == "scheme=" then S.ApplyScheme(string.sub(cmd, 8))
-		else S.RunCommand(cmd) end
-		return
-	end
-	S.KeyFails = (S.KeyFails or 0) + 1
-	local lim = S.State.KeyTries or 3
-	if S.KeyHint then S.KeyHint.Text = "校验未通过   " .. tostring(S.KeyFails) .. " / " .. tostring(lim) end
-	S.Notify("凤凰", "校验未通过（" .. tostring(S.KeyFails) .. "/" .. tostring(lim) .. "）", "Bad")
-	S.KeyReal = ""
-	if S.KeyBox then S.KeyBox.Text = "" end
-end
-S.Log("seg 18 ok / 凤凰 升级层 B")
+S.Log("seg 18 ok / 凤凰 真最小化")
 -- >>>>>>>>>> 第 18 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 19 段开始 <<<<<<<<<<
 S.Apply()
@@ -1515,7 +1474,7 @@ S.Tk.delay(2.5, function()
 	end
 end)
 S.Tk.delay(4, function()
-	if not S.Ready and not (S.KeyLayer and S.KeyLayer.Parent) then
+	if not S.Ready and not S.KeyShown and not (S.Gate and S.Gate.Parent) then
 		S.Try(S.OpenMain, "OpenMain")
 	end
 end)
