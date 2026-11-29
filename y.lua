@@ -101,24 +101,39 @@ function S.Log(msg)
 		print("[凤凰] " .. tostring(msg))
 	end
 end
+function S.Err(msg) print("[凤凰:错误] " .. tostring(msg)) end
+function S.Try(fn, tag) local ok, e = pcall(fn); if not ok then S.Err(tag .. " 失败: " .. tostring(e)) end; return ok end
+S.Tk = (type(task) == "table" and type(task.spawn) == "function" and task) or {
+	spawn = (type(spawn) == "function" and spawn) or function(fn) coroutine.resume(coroutine.create(fn)) end,
+	wait = (type(wait) == "function" and wait) or function() return 0 end,
+	delay = (type(delay) == "function" and delay) or function(t, fn) coroutine.resume(coroutine.create(fn)) end,
+}
 function S.Hex2C(h)
 	return Color3.fromRGB(math.floor(h / 65536) % 256, math.floor(h / 256) % 256, h % 256)
 end
 function S.C2Hex(c)
 	return math.floor(c.R * 255 + 0.5) * 65536 + math.floor(c.G * 255 + 0.5) * 256 + math.floor(c.B * 255 + 0.5)
 end
-local Host = LP:FindFirstChildOfClass("PlayerGui") or game:GetService("CoreGui")
-pcall(function()
-	if type(gethui) == "function" then
-		Host = gethui() or Host
+function S.PickHost()
+	local tries = {}
+	pcall(function() if type(gethui) == "function" then local h = gethui(); if h then table.insert(tries, h) end end end)
+	pcall(function() local h = LP:FindFirstChildOfClass("PlayerGui"); if h then table.insert(tries, h) end end)
+	pcall(function() table.insert(tries, game:GetService("CoreGui")) end)
+	for _, h in ipairs(tries) do
+		local ok = pcall(function() local p = Instance.new("ScreenGui"); p.Name = "FENGHUANG_PROBE"; p.Parent = h; p:Destroy() end)
+		if ok then return h end
 	end
-end)
-if Host:FindFirstChild("FENGHUANG_UI") then
-	Host.FENGHUANG_UI:Destroy()
 end
+local Host = S.PickHost()
+if not Host then S.Err("宿主探测失败，直挂 CoreGui"); pcall(function() Host = game:GetService("CoreGui") end) end
+pcall(function() local o = Host:FindFirstChild("FENGHUANG_UI"); if o then o:Destroy() end end)
 S.Host = Host
-S.SG = S.C("ScreenGui", { Name = "FENGHUANG_UI", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 100 }, Host)
-S.Log("seg 01 ok")
+local sgok, sgerr = pcall(function()
+	S.SG = S.C("ScreenGui", { Name = "FENGHUANG_UI", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 100 }, Host)
+end)
+if not sgok then S.Err("ScreenGui 挂载失败: " .. tostring(sgerr)) end
+if not S.SG then S.Err("宿主不可用，界面无法创建") end
+S.Log("seg 01 ok / 宿主 " .. tostring(Host and Host.Name or "nil"))
 -- >>>>>>>>>> 第 01 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 02 段开始 <<<<<<<<<<
 S.Skins = {}
@@ -505,13 +520,13 @@ function S.Notify(title, msg, kind, action)
 		local ab = S.Btn(q, UDim2.new(1, -70, 0, 34), UDim2.fromOffset(62, 22), "执行", action)
 		ab.ZIndex = 402
 	end
-	task.delay(4.6, function()
+	S.Tk.delay(4.6, function()
 		pcall(function()
 			for i, c in ipairs(S.toasts) do
 				if c == q then table.remove(S.toasts, i) break end
 			end
 			S.Tw(q, { GroupTransparency = 1 }, 0.3):Play()
-			task.delay(0.32, function() pcall(function() q:Destroy() end) end)
+			S.Tk.delay(0.32, function() pcall(function() q:Destroy() end) end)
 		end)
 	end)
 end
@@ -617,7 +632,7 @@ end
 S.Log("seg 05 ok")
 -- >>>>>>>>>> 第 05 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 06 段开始 <<<<<<<<<<
-S.Win = S.C("CanvasGroup", { Name = "MainWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.54, 0), Size = UDim2.fromOffset(540, 350), BackgroundColor3 = Color3.fromRGB(248, 249, 252), BackgroundTransparency = 0.02, BorderSizePixel = 0, Visible = false, Active = true, GroupTransparency = 0, ZIndex = 10 }, S.SG)
+S.Win = S.C("CanvasGroup", { Name = "MainWindow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.54, 0), Size = UDim2.fromOffset(540, 350), BackgroundColor3 = Color3.fromRGB(248, 249, 252), BackgroundTransparency = 0.02, BorderSizePixel = 0, Visible = true, Active = true, GroupTransparency = 1, ZIndex = 10 }, S.SG)
 S.Paint(S.Win, "bg")
 S.Corner(S.Win, 18)
 S.Stroke(S.Win, 1.2, nil, 0.25)
@@ -693,7 +708,7 @@ function S.OpenMain()
 end
 function S.CloseMain()
 	S.Tw(S.Win, { GroupTransparency = 1 }, 0.22):Play()
-	task.delay(0.24, function() pcall(function() S.Win.Visible = false end) end)
+	S.Tk.delay(0.24, function() pcall(function() S.Win.Visible = false end) end)
 end
 function S.Minimize()
 	S.minimized = not S.minimized
@@ -702,6 +717,15 @@ function S.Minimize()
 		S.Tw(S.TabBar, { Size = S.minimized and UDim2.fromOffset(132, 0) or UDim2.fromOffset(132, 258) }, 0.22):Play()
 	end)
 end
+S.Tk.delay(2.2, function()
+	pcall(function()
+		if not S.Ready and not S.KeyShown then
+			S.Win.Visible = true
+			S.Win.GroupTransparency = 0
+			S.Err("启动看门狗：主窗已强制显示（校验门未弹出）")
+		end
+	end)
+end)
 S.Log("seg 06 ok")
 -- >>>>>>>>>> 第 06 段结束 <<<<<<<<<<
 -- >>>>>>>>>> 第 07 段开始 <<<<<<<<<<
@@ -1333,3 +1357,167 @@ do
 end
 S.Log("seg 17 ok / 凤凰 升级层 A")
 -- >>>>>>>>>> 第 17 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 18 段开始 <<<<<<<<<<
+S.TopBtns = {}
+for _, o in ipairs(S.TopBar:GetChildren()) do
+	if o:IsA("TextButton") and (o.Text == "命令" or o.Text == "收起" or o.Text == "关闭") then table.insert(S.TopBtns, o) end
+end
+S.ExpandBtn = S.Btn(S.TopBar, UDim2.new(1, -54, 0, 12), UDim2.fromOffset(42, 26), "展开", function() S.Minimize() end, "从最小化恢复")
+S.ExpandBtn.Visible = false
+function S.Minimize()
+	S.minimized = not S.minimized
+	pcall(function()
+		S.Body.Visible = not S.minimized
+		S.TabBar.Visible = not S.minimized
+		S.Foot.Visible = not S.minimized
+		S.Search.Visible = not S.minimized
+		S.ExpandBtn.Visible = S.minimized
+		for _, b in ipairs(S.TopBtns) do b.Visible = not S.minimized end
+		S.Tw(S.Win, { Size = S.minimized and UDim2.fromOffset(216, 44) or UDim2.fromOffset(540, 350) }, 0.28, Enum.EasingStyle.Quart):Play()
+	end)
+end
+function S.BuildIntro()
+	pcall(function() if S.Intro and S.Intro.Parent then S.Intro:Destroy() end end)
+	local dur = S.State.AnimDur or 1.8
+	local sp = S.State.AnimSpeed or 1
+	local function w(t) S.Tk.wait(t / sp * (dur / 1.8)) end
+	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200 }, S.SG)
+	S.Intro = layer
+	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.47, 0), Size = UDim2.fromOffset(420, 170), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.02, GroupTransparency = 1, BorderSizePixel = 0, ZIndex = 201 }, layer)
+	S.Corner(card, 18)
+	S.Stroke(card, 1.2, nil, 0.25)
+	local strip = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), Size = UDim2.fromOffset(0, 2), BackgroundColor3 = S.Fixed.Accent, BorderSizePixel = 0 }, card)
+	S.Corner(strip, 1)
+	local ti = S.Text(card, { Position = UDim2.fromOffset(20, 38), Size = UDim2.new(1, -40, 0, 50), BackgroundTransparency = 1, Text = "凤   凰", TextColor3 = S.Fixed.Ink, TextSize = 36, Font = S.FontTitle, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 36)
+	local sub = S.Text(card, { Position = UDim2.fromOffset(20, 92), Size = UDim2.new(1, -40, 0, 18), BackgroundTransparency = 1, Text = "沉 底   ·   全 面 升 级", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.FontMono, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 10)
+	local state = S.Text(card, { Position = UDim2.fromOffset(20, 116), Size = UDim2.new(1, -40, 0, 16), BackgroundTransparency = 1, Text = "", TextColor3 = S.Fixed.Accent, TextSize = 10, Font = S.FontMono, TextXAlignment = Enum.TextXAlignment.Center }, 10)
+	local dots = {}
+	for i = 1, 4 do
+		local d = S.C("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, (i - 2.5) * 16, 0, 140), Size = UDim2.fromOffset(5, 5), BackgroundColor3 = S.Fixed.Accent, BackgroundTransparency = 1, BorderSizePixel = 0 }, card)
+		S.Corner(d, 3)
+		dots[i] = d
+	end
+	local sig = S.Text(card, { Position = UDim2.fromOffset(20, 152), Size = UDim2.new(1, -40, 0, 12), BackgroundTransparency = 1, Text = "李佳(yuh5710t)  ·  凤凰 2.0", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.Font, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center }, 9)
+	S.Tw(card, { GroupTransparency = 0 }, 0.30):Play()
+	w(0.16)
+	S.Tw(ti, { TextTransparency = 0, TextSize = 40 }, 0.42):Play()
+	S.Tw(strip, { Size = UDim2.fromOffset(360, 2) }, 0.50, Enum.EasingStyle.Quart):Play()
+	w(0.20)
+	S.Tw(sub, { TextTransparency = 0 }, 0.28):Play()
+	local words = { "初始化", "校验", "构建", "就绪" }
+	for i = 1, 4 do
+		state.Text = words[i] .. "   " .. tostring(i * 25) .. "%"
+		S.Tw(dots[i], { BackgroundTransparency = 0 }, 0.16):Play()
+		w(0.13)
+	end
+	S.Tw(sig, { TextTransparency = 0 }, 0.26):Play()
+	S.Tw(card, { Position = UDim2.new(0.5, 0, 0.50, 0) }, 0.32):Play()
+	w(0.26)
+	S.Tw(card, { GroupTransparency = 1 }, 0.30):Play()
+	w(0.32)
+	pcall(function() layer:Destroy() end)
+	S.Intro = nil
+	S.Try(S.ShowKey, "ShowKey")
+end
+S.KEY = "196203"
+function S.ShowKey()
+	S.KeyShown = true
+	if S.State.SaveKey and S.State.Key == S.KEY then S.OpenMain(); return end
+	local layer = S.C("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 210 }, S.SG)
+	S.KeyLayer = layer
+	local card = S.C("CanvasGroup", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.fromOffset(360, 230), BackgroundColor3 = Color3.fromRGB(250, 250, 252), BackgroundTransparency = 0.03, GroupTransparency = 0, BorderSizePixel = 0, ZIndex = 211 }, layer)
+	S.Corner(card, 16)
+	S.Stroke(card, 1.2, nil, 0.2)
+	local ln = S.C("Frame", { Size = UDim2.new(1, -32, 0, 1), Position = UDim2.fromOffset(16, 44), BackgroundColor3 = Color3.fromRGB(214, 218, 230), BorderSizePixel = 0 }, card)
+	S.Paint(ln, "line")
+	S.Text(card, { Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -32, 0, 28), BackgroundTransparency = 1, Text = "凤凰 / 校验", TextColor3 = S.Fixed.Ink, TextSize = 19, Font = S.FontTitle, TextXAlignment = Enum.TextXAlignment.Left }, 19)
+	S.Text(card, { Position = UDim2.fromOffset(16, 50), Size = UDim2.new(1, -32, 0, 22), BackgroundTransparency = 1, Text = "请输入约定卡密以进入  ·  支持高级指令", TextColor3 = S.Fixed.Sub, TextSize = 10, Font = S.Font, TextXAlignment = Enum.TextXAlignment.Left }, 10)
+	local box = S.C("TextBox", { Position = UDim2.fromOffset(16, 78), Size = UDim2.new(1, -32, 0, 34), BackgroundColor3 = Color3.fromRGB(244, 246, 250), BorderSizePixel = 0, Text = "", PlaceholderText = "请输入卡密", PlaceholderColor3 = S.Fixed.Sub, TextColor3 = S.Fixed.Ink, TextSize = 14, Font = S.FontMono, ClearTextOnFocus = false }, card)
+	S.Corner(box, 8)
+	S.C("UIStroke", { Thickness = 1, Color = Color3.fromRGB(210, 214, 226) }, box)
+	S.KeyBox = box
+	S.KeyReal = ""
+	S.KeyBusy = false
+	S.KeyFails = 0
+	S.Connect(box:GetPropertyChangedSignal("Text"), function()
+		if S.KeyBusy then return end
+		S.KeyBusy = true
+		local t = box.Text
+		local clean = t:gsub("%*", "")
+		if clean ~= "" then S.KeyReal = S.KeyReal .. clean
+		elseif #t < #S.KeyReal then S.KeyReal = string.sub(S.KeyReal, 1, #t) end
+		box.Text = string.rep("*", #S.KeyReal)
+		S.KeyBusy = false
+	end)
+	S.KeyHint = S.Text(card, { Position = UDim2.fromOffset(16, 116), Size = UDim2.new(1, -32, 0, 20), BackgroundTransparency = 1, Text = "指令格式：卡密 + : + 动作（见命令页）", TextColor3 = S.Fixed.Sub, TextSize = 9, Font = S.FontMono }, 9)
+	S.Toggle(card, UDim2.fromOffset(16, 148), 0.44, "记住卡密", function() return S.State.SaveKey end, function(v) S.Set("SaveKey", v) end)
+	S.Btn(card, UDim2.new(0.5, 4, 0, 148), UDim2.fromOffset(160, 28), "确认进入", function() S.CheckKey(S.KeyReal) end, "卡密或高级指令")
+	S.Btn(card, UDim2.fromOffset(16, 184), UDim2.new(1, -32, 0, 28), "重播加载动画", function()
+		pcall(function() layer:Destroy() end)
+		S.KeyShown = false
+		S.BuildIntro()
+	end)
+end
+function S.CheckKey(real)
+	real = tostring(real or "")
+	local K = S.KEY
+	if real == K or string.sub(real, 1, 7) == K .. ":" then
+		S.State.Key = K
+		S.Save()
+		pcall(function() if S.KeyLayer then S.KeyLayer:Destroy() end end)
+		S.OpenMain()
+		if real == K then return end
+		S.Admin = true
+		local cmd = string.sub(real, 8)
+		if cmd == "admin" then S.Notify("凤凰", "ADMIN 已解锁 · 全部方案与指令可用", "Good")
+		elseif cmd == "unload" then S.Unload()
+		elseif cmd == "replay" then S.BuildIntro()
+		elseif cmd == "config" or cmd == "配置" then S.ShowTab("配置")
+		elseif string.sub(cmd, 1, 5) == "skin=" then S.SetSkin(string.sub(cmd, 6))
+		elseif string.sub(cmd, 1, 7) == "scheme=" then S.ApplyScheme(string.sub(cmd, 8))
+		else S.RunCommand(cmd) end
+		return
+	end
+	S.KeyFails = (S.KeyFails or 0) + 1
+	local lim = S.State.KeyTries or 3
+	if S.KeyHint then S.KeyHint.Text = "校验未通过   " .. tostring(S.KeyFails) .. " / " .. tostring(lim) end
+	S.Notify("凤凰", "校验未通过（" .. tostring(S.KeyFails) .. "/" .. tostring(lim) .. "）", "Bad")
+	S.KeyReal = ""
+	if S.KeyBox then S.KeyBox.Text = "" end
+end
+S.Log("seg 18 ok / 凤凰 升级层 B")
+-- >>>>>>>>>> 第 18 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 19 段开始 <<<<<<<<<<
+S.Apply()
+if S.SkinLabel then
+	S.SkinLabel.Text = "当前皮肤  " .. S.Skin().name .. " / " .. S.Skin().side
+end
+S.ShowTab("首页")
+S.Save()
+S.Unload = S.Unload
+pcall(function()
+	if type(getgenv) == "function" then
+		getgenv().FENGHUANG = S
+	end
+end)
+S.Tk.spawn(function()
+	local ok, err = pcall(S.BuildIntro)
+	if not ok then S.Err("BuildIntro: " .. tostring(err)) end
+	if not ok then
+		S.Log("intro fallback: " .. tostring(err))
+		S.Try(S.ShowKey, "ShowKey")
+	end
+end)
+S.Tk.delay(2.5, function()
+	if not S.KeyShown and not S.Ready then
+		pcall(function() if S.Intro then S.Intro:Destroy() end end)
+		S.Try(S.ShowKey, "ShowKey")
+	end
+end)
+S.Tk.delay(4, function()
+	if not S.Ready and not (S.KeyLayer and S.KeyLayer.Parent) then
+		S.Try(S.OpenMain, "OpenMain")
+	end
+end)
+S.Log("seg 19 ok / 凤凰 就绪 / 校验已就绪")
+-- >>>>>>>>>> 第 19 段结束 <<<<<<<<<<
