@@ -1,7 +1,6 @@
--- >>>>>>>>>> 第 1 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 1 段 / 24
--- 本段: 基础变量, 坐标, 颜色, 状态, UI 函数表, 通用零件与动画工具
--- 全局 local 只在本段声明一次, 第 2-24 段按顺序拼接, 不要重复写 local
+-- >>>>>>>>>> 第 01 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 01 段: 基础服务, 配色, 工具函数, 前向声明 | 原生 Instance.new / 无外链 / 无第三方库
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -9,15 +8,10 @@ local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 local player = Players.LocalPlayer
 local pg = player:WaitForChild("PlayerGui")
-local Camera = workspace.CurrentCamera
 
-local SKY_POS = Vector3.new(0, 600, 0)
-local VIEW_POS = Vector3.new(0, 620, 200)
+local CENTER = Vector3.new(0, 600, 0)
+local VIEW_POS = Vector3.new(0, 622, 205)
 local LAND_POS = Vector3.new(0, 606, 52)
-local CAVE_POS = Vector3.new(0, 1500, 0)
-local FOREST_POS = Vector3.new(0, 2400, 0)
-local CAVE_LAND = Vector3.new(0, 1506, 44)
-local FOREST_LAND = Vector3.new(0, 2406, 52)
 
 local MARBLE = Color3.fromRGB(240, 242, 250)
 local MARBLE2 = Color3.fromRGB(206, 214, 232)
@@ -28,42 +22,19 @@ local SLATE = Color3.fromRGB(72, 82, 112)
 local VOID = Color3.fromRGB(158, 88, 255)
 local CYAN = Color3.fromRGB(0, 238, 255)
 local MINT = Color3.fromRGB(96, 255, 176)
-local MOSS = Color3.fromRGB(64, 112, 70)
-local BARK = Color3.fromRGB(96, 70, 52)
-local EMBER = Color3.fromRGB(255, 158, 72)
-local DARKROCK = Color3.fromRGB(48, 54, 76)
+local EMBER = Color3.fromRGB(255, 176, 88)
+local ACCENT = Color3.fromRGB(120, 168, 255)
 
 local savedCF = nil
 local inside = false
 local busy = false
-local checked = false
-local enlarged = false
-local DEST = "temple"
-local skyFolder = nil
-local caveFolder = nil
-local forestFolder = nil
-local gateFolder = nil
-local palaceOrb = nil
-local portalBuilt = false
-local nearFired = false
-local gateCooldown = 0
-local gateAnchors = {}
-
--- UI 函数表: 第 2 段就地绑定点击, 后面的实现往表里填, 断了也不会点不动
-local UI = {
-    win = nil,
-    open = nil,
-    close = nil,
-    travel = nil,
-    refresh = nil,
-    returnHome = nil,
-}
-
-local PLACES = {
-    temple = { name = "天空神殿", pos = SKY_POS, land = LAND_POS, tint = GOLD },
-    cave = { name = "诡异祭坛基地", pos = CAVE_POS, land = CAVE_LAND, tint = CYAN },
-    forest = { name = "森林秘境", pos = FOREST_POS, land = FOREST_LAND, tint = MINT },
-}
+local sceneFolder = nil
+local ambientRunning = false
+local DECOR_FNS = {}
+local goToScene = nil
+local goBack = nil
+local collapseScene = nil
+local npcList = {}
 
 local function newPart(props)
     local p = Instance.new("Part")
@@ -107,73 +78,142 @@ local function freezeChar(on)
     end
 end
 
-local function grabParts(folder)
+local function grabParts(folder, cap)
     local list = {}
     if not folder then return list end
+    cap = cap or 80
     for _, p in ipairs(folder:GetDescendants()) do
         if p:IsA("BasePart") then
             table.insert(list, { part = p, target = p.CFrame, orig = p.Transparency })
+            if #list >= cap then break end
         end
     end
     return list
 end
 
-local function flyIn(parts, dur)
-    for _, d in ipairs(parts) do
-        local off = Vector3.new(math.random(-300, 300), math.random(-140, 300), math.random(-300, 300))
-        d.part.CFrame = d.target + off
-        d.part.Transparency = 1
-    end
-    for _, d in ipairs(parts) do
-        TweenService:Create(d.part, TweenInfo.new(dur, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-            CFrame = d.target,
-            Transparency = d.orig,
-        }):Play()
-        task.wait(0.01)
-    end
-    task.wait(dur + 0.1)
+local function tweenTo(part, goal, dur, style)
+    local ok = pcall(function()
+        TweenService:Create(part, TweenInfo.new(dur, style or Enum.EasingStyle.Quart, Enum.EasingDirection.Out), goal):Play()
+    end)
+    return ok
 end
 
-local function dropIn(parts, dur)
-    for _, d in ipairs(parts) do
-        d.part.CFrame = d.target + Vector3.new(0, 46, 0)
-        d.part.Transparency = 1
-    end
-    for _, d in ipairs(parts) do
-        TweenService:Create(d.part, TweenInfo.new(dur, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-            CFrame = d.target,
-            Transparency = d.orig,
-        }):Play()
-        task.wait(0.03)
-    end
-    task.wait(dur + 0.1)
+local function groundY(offset)
+    return CENTER.Y + (offset or 0)
 end
-
--- 贴地校验: 调用点一律是 B + Vector3.new(0, 偏移, 0)
--- 所以这里返回相对偏移本身, 不能再加地面绝对高度, 否则整片场景会被抬高
-local function groundY(base, offset)
-    return offset
+local function decor01(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8407) * 49, 20, math.sin(2.8407) * 49)) * CFrame.Angles(0, -2.8407, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1577) * 58, 2, math.sin(3.1577) * 58)) * CFrame.Angles(0, -3.1577, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4747) * 67, 5, math.sin(3.4747) * 67)) * CFrame.Angles(0, -3.4747, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7917) * 76, 8, math.sin(3.7917) * 76)) * CFrame.Angles(0, -3.7917, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1087) * 85, 11, math.sin(4.1087) * 85)) * CFrame.Angles(0, -4.1087, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4257) * 94, 14, math.sin(4.4257) * 94)) * CFrame.Angles(0, -4.4257, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7427) * 103, 17, math.sin(4.7427) * 103)) * CFrame.Angles(0, -4.7427, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0597) * 112, 20, math.sin(5.0597) * 112)) * CFrame.Angles(0, -5.0597, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3767) * 40, 2, math.sin(5.3767) * 40)) * CFrame.Angles(0, -5.3767, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6937) * 49, 5, math.sin(5.6937) * 49)) * CFrame.Angles(0, -5.6937, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0107) * 58, 8, math.sin(6.0107) * 58)) * CFrame.Angles(0, -6.0107, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0445) * 67, 11, math.sin(0.0445) * 67)) * CFrame.Angles(0, -0.0445, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3615) * 76, 14, math.sin(0.3615) * 76)) * CFrame.Angles(0, -0.3615, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6785) * 85, 17, math.sin(0.6785) * 85)) * CFrame.Angles(0, -0.6785, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9955) * 94, 20, math.sin(0.9955) * 94)) * CFrame.Angles(0, -0.9955, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3125) * 103, 2, math.sin(1.3125) * 103)) * CFrame.Angles(0, -1.3125, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6295) * 112, 5, math.sin(1.6295) * 112)) * CFrame.Angles(0, -1.6295, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9465) * 40, 8, math.sin(1.9465) * 40)) * CFrame.Angles(0, -1.9465, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2635) * 49, 11, math.sin(2.2635) * 49)) * CFrame.Angles(0, -2.2635, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5805) * 58, 14, math.sin(2.5805) * 58)) * CFrame.Angles(0, -2.5805, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8975) * 67, 17, math.sin(2.8975) * 67)) * CFrame.Angles(0, -2.8975, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2145) * 76, 20, math.sin(3.2145) * 76)) * CFrame.Angles(0, -3.2145, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5315) * 85, 2, math.sin(3.5315) * 85)) * CFrame.Angles(0, -3.5315, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8485) * 94, 5, math.sin(3.8485) * 94)) * CFrame.Angles(0, -3.8485, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1655) * 103, 8, math.sin(4.1655) * 103)) * CFrame.Angles(0, -4.1655, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4825) * 112, 11, math.sin(4.4825) * 112)) * CFrame.Angles(0, -4.4825, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7995) * 40, 14, math.sin(4.7995) * 40)) * CFrame.Angles(0, -4.7995, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1165) * 49, 17, math.sin(5.1165) * 49)) * CFrame.Angles(0, -5.1165, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4335) * 58, 20, math.sin(5.4335) * 58)) * CFrame.Angles(0, -5.4335, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7505) * 67, 2, math.sin(5.7505) * 67)) * CFrame.Angles(0, -5.7505, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0675) * 76, 5, math.sin(6.0675) * 76)) * CFrame.Angles(0, -6.0675, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1014) * 85, 8, math.sin(0.1014) * 85)) * CFrame.Angles(0, -0.1014, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4184) * 94, 11, math.sin(0.4184) * 94)) * CFrame.Angles(0, -0.4184, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7354) * 103, 14, math.sin(0.7354) * 103)) * CFrame.Angles(0, -0.7354, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0524) * 112, 17, math.sin(1.0524) * 112)) * CFrame.Angles(0, -1.0524, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3694) * 40, 20, math.sin(1.3694) * 40)) * CFrame.Angles(0, -1.3694, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6864) * 49, 2, math.sin(1.6864) * 49)) * CFrame.Angles(0, -1.6864, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0034) * 58, 5, math.sin(2.0034) * 58)) * CFrame.Angles(0, -2.0034, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3204) * 67, 8, math.sin(2.3204) * 67)) * CFrame.Angles(0, -2.3204, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6374) * 76, 11, math.sin(2.6374) * 76)) * CFrame.Angles(0, -2.6374, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9544) * 85, 14, math.sin(2.9544) * 85)) * CFrame.Angles(0, -2.9544, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2714) * 94, 17, math.sin(3.2714) * 94)) * CFrame.Angles(0, -3.2714, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5884) * 103, 20, math.sin(3.5884) * 103)) * CFrame.Angles(0, -3.5884, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9054) * 112, 2, math.sin(3.9054) * 112)) * CFrame.Angles(0, -3.9054, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2224) * 40, 5, math.sin(4.2224) * 40)) * CFrame.Angles(0, -4.2224, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5394) * 49, 8, math.sin(4.5394) * 49)) * CFrame.Angles(0, -4.5394, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8564) * 58, 11, math.sin(4.8564) * 58)) * CFrame.Angles(0, -4.8564, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1734) * 67, 14, math.sin(5.1734) * 67)) * CFrame.Angles(0, -5.1734, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4904) * 76, 17, math.sin(5.4904) * 76)) * CFrame.Angles(0, -5.4904, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8074) * 85, 20, math.sin(5.8074) * 85)) * CFrame.Angles(0, -5.8074, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1244) * 94, 2, math.sin(6.1244) * 94)) * CFrame.Angles(0, -6.1244, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1582) * 103, 5, math.sin(0.1582) * 103)) * CFrame.Angles(0, -0.1582, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4752) * 112, 8, math.sin(0.4752) * 112)) * CFrame.Angles(0, -0.4752, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7922) * 40, 11, math.sin(0.7922) * 40)) * CFrame.Angles(0, -0.7922, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1092) * 49, 14, math.sin(1.1092) * 49)) * CFrame.Angles(0, -1.1092, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4262) * 58, 17, math.sin(1.4262) * 58)) * CFrame.Angles(0, -1.4262, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7432) * 67, 20, math.sin(1.7432) * 67)) * CFrame.Angles(0, -1.7432, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0602) * 76, 2, math.sin(2.0602) * 76)) * CFrame.Angles(0, -2.0602, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3772) * 85, 5, math.sin(2.3772) * 85)) * CFrame.Angles(0, -2.3772, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6942) * 94, 8, math.sin(2.6942) * 94)) * CFrame.Angles(0, -2.6942, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0112) * 103, 11, math.sin(3.0112) * 103)) * CFrame.Angles(0, -3.0112, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3282) * 112, 14, math.sin(3.3282) * 112)) * CFrame.Angles(0, -3.3282, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6452) * 40, 17, math.sin(3.6452) * 40)) * CFrame.Angles(0, -3.6452, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9622) * 49, 20, math.sin(3.9622) * 49)) * CFrame.Angles(0, -3.9622, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2792) * 58, 2, math.sin(4.2792) * 58)) * CFrame.Angles(0, -4.2792, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5962) * 67, 5, math.sin(4.5962) * 67)) * CFrame.Angles(0, -4.5962, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9132) * 76, 8, math.sin(4.9132) * 76)) * CFrame.Angles(0, -4.9132, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2302) * 85, 11, math.sin(5.2302) * 85)) * CFrame.Angles(0, -5.2302, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5472) * 94, 14, math.sin(5.5472) * 94)) * CFrame.Angles(0, -5.5472, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8642) * 103, 17, math.sin(5.8642) * 103)) * CFrame.Angles(0, -5.8642, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1812) * 112, 20, math.sin(6.1812) * 112)) * CFrame.Angles(0, -6.1812, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.215) * 40, 2, math.sin(0.215) * 40)) * CFrame.Angles(0, -0.215, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.532) * 49, 5, math.sin(0.532) * 49)) * CFrame.Angles(0, -0.532, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.849) * 58, 8, math.sin(0.849) * 58)) * CFrame.Angles(0, -0.849, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.166) * 67, 11, math.sin(1.166) * 67)) * CFrame.Angles(0, -1.166, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.483) * 76, 14, math.sin(1.483) * 76)) * CFrame.Angles(0, -1.483, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8) * 85, 17, math.sin(1.8) * 85)) * CFrame.Angles(0, -1.8, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.117) * 94, 20, math.sin(2.117) * 94)) * CFrame.Angles(0, -2.117, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.434) * 103, 2, math.sin(2.434) * 103)) * CFrame.Angles(0, -2.434, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.751) * 112, 5, math.sin(2.751) * 112)) * CFrame.Angles(0, -2.751, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.068) * 40, 8, math.sin(3.068) * 40)) * CFrame.Angles(0, -3.068, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.385) * 49, 11, math.sin(3.385) * 49)) * CFrame.Angles(0, -3.385, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.702) * 58, 14, math.sin(3.702) * 58)) * CFrame.Angles(0, -3.702, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.019) * 67, 17, math.sin(4.019) * 67)) * CFrame.Angles(0, -4.019, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.336) * 76, 20, math.sin(4.336) * 76)) * CFrame.Angles(0, -4.336, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.653) * 85, 2, math.sin(4.653) * 85)) * CFrame.Angles(0, -4.653, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.97) * 94, 5, math.sin(4.97) * 94)) * CFrame.Angles(0, -4.97, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.287) * 103, 8, math.sin(5.287) * 103)) * CFrame.Angles(0, -5.287, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.604) * 112, 11, math.sin(5.604) * 112)) * CFrame.Angles(0, -5.604, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.921) * 40, 14, math.sin(5.921) * 40)) * CFrame.Angles(0, -5.921, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.238) * 49, 17, math.sin(6.238) * 49)) * CFrame.Angles(0, -6.238, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2718) * 58, 20, math.sin(0.2718) * 58)) * CFrame.Angles(0, -0.2718, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
 end
--- >>>>>>>>>> 第 1 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 2 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 2 段 / 24
--- 本段: 圆形悬浮球, 作者署名, 防抖拖拽, 点击绑定就地完成(不再放最后一段)
--- 关键修复: 三种点击信号全连 + 去重, 手机执行器点一下必定开菜单
-local old = pg:FindFirstChild("SonicBallGui")
-if old then old:Destroy() end
+table.insert(DECOR_FNS, decor01)
+-- >>>>>>>>>> 第 01 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 02 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 02 段: 圆形悬浮球, 横向面板, 左方块右文字 | 原生 Instance.new / 无外链 / 无第三方库
+local oldGui = pg:FindFirstChild("SonicMapGui")
+if oldGui then oldGui:Destroy() end
 local gui = Instance.new("ScreenGui")
-gui.Name = "SonicBallGui"
+gui.Name = "SonicMapGui"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
+pcall(function() gui.IgnoreGuiInset = true end)
 gui.Parent = pg
 
 local ball = Instance.new("TextButton")
-ball.Name = "SonicBall"
-ball.Size = UDim2.fromOffset(72, 72)
-ball.Position = UDim2.new(0.82, 0, 0.5, 0)
-ball.BackgroundColor3 = Color3.fromRGB(120, 80, 220)
-ball.Text = "李佳\n(yuh5710t)"
-ball.TextColor3 = WHITE
+ball.Size = UDim2.fromOffset(70, 70)
+ball.Position = UDim2.new(0.84, 0, 0.5, 0)
+ball.BackgroundColor3 = Color3.fromRGB(28, 26, 46)
+ball.Text = "S O N I C"
+ball.TextColor3 = Color3.fromRGB(255, 255, 255)
 ball.TextScaled = true
 ball.Font = Enum.Font.GothamBold
 ball.Parent = gui
@@ -183,1348 +223,1768 @@ ballCorner.CornerRadius = UDim.new(1, 0)
 ballCorner.Parent = ball
 
 local ballStroke = Instance.new("UIStroke")
-ballStroke.Name = "BallStroke"
 ballStroke.Thickness = 3
-ballStroke.Color = MINT
-ballStroke.Transparency = 0.15
+ballStroke.Color = Color3.fromRGB(255, 255, 255)
 ballStroke.Parent = ball
-
 local ballGrad = Instance.new("UIGradient")
-ballGrad.Color = ColorSequence.new(
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 80, 220)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 190, 210))
-)
-ballGrad.Rotation = 45
-ballGrad.Parent = ball
+ballGrad.Color = ColorSequence.new(ColorSequenceKeypoint.new(0, ACCENT), ColorSequenceKeypoint.new(1, MINT))
+ballGrad.Parent = ballStroke
 
--- 防抖拖拽: 位移超过 3 像素才算拖, 点按钮不会乱跑
-local dragging = false
-local dragInput = nil
-local dragStart = nil
-local startPos = nil
-local moved = false
+-- 横向面板: 宽 620 高 360, 左方块右文字, 不是竖条
+local panel = Instance.new("Frame")
+panel.Name = "MainPanel"
+panel.Size = UDim2.fromOffset(620, 360)
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.new(0.5, 0, 0.5, 0)
+panel.BackgroundColor3 = Color3.fromRGB(16, 16, 26)
+panel.BackgroundTransparency = 0.06
+panel.Parent = gui
 
+local panelCorner = Instance.new("UICorner")
+panelCorner.CornerRadius = UDim.new(0, 22)
+panelCorner.Parent = panel
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Thickness = 2
+panelStroke.Color = Color3.fromRGB(255, 255, 255)
+panelStroke.Parent = panel
+local panelGrad = Instance.new("UIGradient")
+panelGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 96, 96)),
+    ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 196, 64)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(96, 255, 160)),
+    ColorSequenceKeypoint.new(0.75, Color3.fromRGB(96, 176, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(196, 96, 255)),
+})
+panelGrad.Parent = panelStroke
+
+local iconBox = Instance.new("Frame")
+iconBox.Size = UDim2.fromOffset(150, 150)
+iconBox.Position = UDim2.fromOffset(28, 46)
+iconBox.BackgroundColor3 = ACCENT
+iconBox.Parent = panel
+local iconCorner = Instance.new("UICorner")
+iconCorner.CornerRadius = UDim.new(0, 18)
+iconCorner.Parent = iconBox
+local iconLabel = Instance.new("TextLabel")
+iconLabel.Size = UDim2.fromScale(1, 1)
+iconLabel.BackgroundTransparency = 1
+iconLabel.Text = "01"
+iconLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+iconLabel.TextScaled = true
+iconLabel.Font = Enum.Font.GothamBold
+iconLabel.Parent = iconBox
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.fromOffset(400, 44)
+titleLabel.Position = UDim2.fromOffset(200, 46)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Text = "天空神殿"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextSize = 30
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Parent = panel
+
+local descLabel = Instance.new("TextLabel")
+descLabel.Size = UDim2.fromOffset(400, 76)
+descLabel.Position = UDim2.fromOffset(200, 96)
+descLabel.BackgroundTransparency = 1
+descLabel.TextXAlignment = Enum.TextXAlignment.Left
+descLabel.TextYAlignment = Enum.TextYAlignment.Top
+descLabel.TextWrapped = true
+descLabel.Text = "云上王座 / 玻璃地板可俯视下方 / 大将与侍女守殿 / 王座真能坐"
+descLabel.TextColor3 = Color3.fromRGB(186, 194, 214)
+descLabel.TextSize = 17
+descLabel.Font = Enum.Font.Gotham
+descLabel.Parent = panel
+
+local authorLabel = Instance.new("TextLabel")
+authorLabel.Size = UDim2.fromOffset(400, 26)
+authorLabel.Position = UDim2.fromOffset(200, 174)
+authorLabel.BackgroundTransparency = 1
+authorLabel.TextXAlignment = Enum.TextXAlignment.Left
+authorLabel.Text = "作者: 李佳 (yuh5710t)  |  原生手搓 / 无外链"
+authorLabel.TextColor3 = GOLD
+authorLabel.TextSize = 14
+authorLabel.Font = Enum.Font.Gotham
+authorLabel.Parent = panel
+local function decor02(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6815) * 58, 17, math.sin(5.6815) * 58)) * CFrame.Angles(0, -5.6815, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9985) * 67, 20, math.sin(5.9985) * 67)) * CFrame.Angles(0, -5.9985, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0323) * 76, 2, math.sin(0.0323) * 76)) * CFrame.Angles(0, -0.0323, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3493) * 85, 5, math.sin(0.3493) * 85)) * CFrame.Angles(0, -0.3493, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6663) * 94, 8, math.sin(0.6663) * 94)) * CFrame.Angles(0, -0.6663, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9833) * 103, 11, math.sin(0.9833) * 103)) * CFrame.Angles(0, -0.9833, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3003) * 112, 14, math.sin(1.3003) * 112)) * CFrame.Angles(0, -1.3003, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6173) * 40, 17, math.sin(1.6173) * 40)) * CFrame.Angles(0, -1.6173, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9343) * 49, 20, math.sin(1.9343) * 49)) * CFrame.Angles(0, -1.9343, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2513) * 58, 2, math.sin(2.2513) * 58)) * CFrame.Angles(0, -2.2513, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5683) * 67, 5, math.sin(2.5683) * 67)) * CFrame.Angles(0, -2.5683, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8853) * 76, 8, math.sin(2.8853) * 76)) * CFrame.Angles(0, -2.8853, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2023) * 85, 11, math.sin(3.2023) * 85)) * CFrame.Angles(0, -3.2023, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5193) * 94, 14, math.sin(3.5193) * 94)) * CFrame.Angles(0, -3.5193, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8363) * 103, 17, math.sin(3.8363) * 103)) * CFrame.Angles(0, -3.8363, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1533) * 112, 20, math.sin(4.1533) * 112)) * CFrame.Angles(0, -4.1533, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4703) * 40, 2, math.sin(4.4703) * 40)) * CFrame.Angles(0, -4.4703, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7873) * 49, 5, math.sin(4.7873) * 49)) * CFrame.Angles(0, -4.7873, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1043) * 58, 8, math.sin(5.1043) * 58)) * CFrame.Angles(0, -5.1043, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4213) * 67, 11, math.sin(5.4213) * 67)) * CFrame.Angles(0, -5.4213, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7383) * 76, 14, math.sin(5.7383) * 76)) * CFrame.Angles(0, -5.7383, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0553) * 85, 17, math.sin(6.0553) * 85)) * CFrame.Angles(0, -6.0553, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0891) * 94, 20, math.sin(0.0891) * 94)) * CFrame.Angles(0, -0.0891, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4061) * 103, 2, math.sin(0.4061) * 103)) * CFrame.Angles(0, -0.4061, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7231) * 112, 5, math.sin(0.7231) * 112)) * CFrame.Angles(0, -0.7231, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0401) * 40, 8, math.sin(1.0401) * 40)) * CFrame.Angles(0, -1.0401, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3571) * 49, 11, math.sin(1.3571) * 49)) * CFrame.Angles(0, -1.3571, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6741) * 58, 14, math.sin(1.6741) * 58)) * CFrame.Angles(0, -1.6741, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9911) * 67, 17, math.sin(1.9911) * 67)) * CFrame.Angles(0, -1.9911, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3081) * 76, 20, math.sin(2.3081) * 76)) * CFrame.Angles(0, -2.3081, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6251) * 85, 2, math.sin(2.6251) * 85)) * CFrame.Angles(0, -2.6251, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9421) * 94, 5, math.sin(2.9421) * 94)) * CFrame.Angles(0, -2.9421, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2591) * 103, 8, math.sin(3.2591) * 103)) * CFrame.Angles(0, -3.2591, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5761) * 112, 11, math.sin(3.5761) * 112)) * CFrame.Angles(0, -3.5761, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8931) * 40, 14, math.sin(3.8931) * 40)) * CFrame.Angles(0, -3.8931, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2101) * 49, 17, math.sin(4.2101) * 49)) * CFrame.Angles(0, -4.2101, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5271) * 58, 20, math.sin(4.5271) * 58)) * CFrame.Angles(0, -4.5271, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8441) * 67, 2, math.sin(4.8441) * 67)) * CFrame.Angles(0, -4.8441, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1611) * 76, 5, math.sin(5.1611) * 76)) * CFrame.Angles(0, -5.1611, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4781) * 85, 8, math.sin(5.4781) * 85)) * CFrame.Angles(0, -5.4781, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7951) * 94, 11, math.sin(5.7951) * 94)) * CFrame.Angles(0, -5.7951, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1121) * 103, 14, math.sin(6.1121) * 103)) * CFrame.Angles(0, -6.1121, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1459) * 112, 17, math.sin(0.1459) * 112)) * CFrame.Angles(0, -0.1459, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4629) * 40, 20, math.sin(0.4629) * 40)) * CFrame.Angles(0, -0.4629, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7799) * 49, 2, math.sin(0.7799) * 49)) * CFrame.Angles(0, -0.7799, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0969) * 58, 5, math.sin(1.0969) * 58)) * CFrame.Angles(0, -1.0969, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4139) * 67, 8, math.sin(1.4139) * 67)) * CFrame.Angles(0, -1.4139, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7309) * 76, 11, math.sin(1.7309) * 76)) * CFrame.Angles(0, -1.7309, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0479) * 85, 14, math.sin(2.0479) * 85)) * CFrame.Angles(0, -2.0479, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3649) * 94, 17, math.sin(2.3649) * 94)) * CFrame.Angles(0, -2.3649, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6819) * 103, 20, math.sin(2.6819) * 103)) * CFrame.Angles(0, -2.6819, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9989) * 112, 2, math.sin(2.9989) * 112)) * CFrame.Angles(0, -2.9989, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3159) * 40, 5, math.sin(3.3159) * 40)) * CFrame.Angles(0, -3.3159, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6329) * 49, 8, math.sin(3.6329) * 49)) * CFrame.Angles(0, -3.6329, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9499) * 58, 11, math.sin(3.9499) * 58)) * CFrame.Angles(0, -3.9499, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2669) * 67, 14, math.sin(4.2669) * 67)) * CFrame.Angles(0, -4.2669, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5839) * 76, 17, math.sin(4.5839) * 76)) * CFrame.Angles(0, -4.5839, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9009) * 85, 20, math.sin(4.9009) * 85)) * CFrame.Angles(0, -4.9009, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2179) * 94, 2, math.sin(5.2179) * 94)) * CFrame.Angles(0, -5.2179, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5349) * 103, 5, math.sin(5.5349) * 103)) * CFrame.Angles(0, -5.5349, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8519) * 112, 8, math.sin(5.8519) * 112)) * CFrame.Angles(0, -5.8519, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1689) * 40, 11, math.sin(6.1689) * 40)) * CFrame.Angles(0, -6.1689, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2027) * 49, 14, math.sin(0.2027) * 49)) * CFrame.Angles(0, -0.2027, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5197) * 58, 17, math.sin(0.5197) * 58)) * CFrame.Angles(0, -0.5197, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8367) * 67, 20, math.sin(0.8367) * 67)) * CFrame.Angles(0, -0.8367, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1537) * 76, 2, math.sin(1.1537) * 76)) * CFrame.Angles(0, -1.1537, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4707) * 85, 5, math.sin(1.4707) * 85)) * CFrame.Angles(0, -1.4707, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7877) * 94, 8, math.sin(1.7877) * 94)) * CFrame.Angles(0, -1.7877, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1047) * 103, 11, math.sin(2.1047) * 103)) * CFrame.Angles(0, -2.1047, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4217) * 112, 14, math.sin(2.4217) * 112)) * CFrame.Angles(0, -2.4217, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7387) * 40, 17, math.sin(2.7387) * 40)) * CFrame.Angles(0, -2.7387, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0557) * 49, 20, math.sin(3.0557) * 49)) * CFrame.Angles(0, -3.0557, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3727) * 58, 2, math.sin(3.3727) * 58)) * CFrame.Angles(0, -3.3727, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6897) * 67, 5, math.sin(3.6897) * 67)) * CFrame.Angles(0, -3.6897, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0067) * 76, 8, math.sin(4.0067) * 76)) * CFrame.Angles(0, -4.0067, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3237) * 85, 11, math.sin(4.3237) * 85)) * CFrame.Angles(0, -4.3237, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6407) * 94, 14, math.sin(4.6407) * 94)) * CFrame.Angles(0, -4.6407, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9577) * 103, 17, math.sin(4.9577) * 103)) * CFrame.Angles(0, -4.9577, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2747) * 112, 20, math.sin(5.2747) * 112)) * CFrame.Angles(0, -5.2747, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5917) * 40, 2, math.sin(5.5917) * 40)) * CFrame.Angles(0, -5.5917, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9087) * 49, 5, math.sin(5.9087) * 49)) * CFrame.Angles(0, -5.9087, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2257) * 58, 8, math.sin(6.2257) * 58)) * CFrame.Angles(0, -6.2257, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2595) * 67, 11, math.sin(0.2595) * 67)) * CFrame.Angles(0, -0.2595, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5765) * 76, 14, math.sin(0.5765) * 76)) * CFrame.Angles(0, -0.5765, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor02)
+-- >>>>>>>>>> 第 02 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 03 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 03 段: 打勾 / 传送 / 撤离按钮, 三连点击就地绑定, 拖拽防抖 | 原生 Instance.new / 无外链 / 无第三方库
+
+local picked = false
+local checkBtn = Instance.new("TextButton")
+checkBtn.Size = UDim2.fromOffset(170, 50)
+checkBtn.Position = UDim2.fromOffset(28, 232)
+checkBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 62)
+checkBtn.Text = "[ ] 选定此图"
+checkBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+checkBtn.TextSize = 18
+checkBtn.Font = Enum.Font.GothamBold
+checkBtn.Parent = panel
+local checkCorner = Instance.new("UICorner")
+checkCorner.CornerRadius = UDim.new(0, 14)
+checkCorner.Parent = checkBtn
+
+local goBtn = Instance.new("TextButton")
+goBtn.Size = UDim2.fromOffset(200, 50)
+goBtn.Position = UDim2.fromOffset(214, 232)
+goBtn.BackgroundColor3 = ACCENT
+goBtn.Text = "传送进入"
+goBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+goBtn.TextSize = 19
+goBtn.Font = Enum.Font.GothamBold
+goBtn.Parent = panel
+local goCorner = Instance.new("UICorner")
+goCorner.CornerRadius = UDim.new(0, 14)
+goCorner.Parent = goBtn
+
+local backBtn = Instance.new("TextButton")
+backBtn.Size = UDim2.fromOffset(150, 50)
+backBtn.Position = UDim2.fromOffset(430, 232)
+backBtn.BackgroundColor3 = Color3.fromRGB(64, 44, 76)
+backBtn.Text = "撤离返回"
+backBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+backBtn.TextSize = 18
+backBtn.Font = Enum.Font.GothamBold
+backBtn.Parent = panel
+local backCorner = Instance.new("UICorner")
+backCorner.CornerRadius = UDim.new(0, 14)
+backCorner.Parent = backBtn
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.fromOffset(34, 34)
+minBtn.Position = UDim2.fromOffset(536, 14)
+minBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 84)
+minBtn.Text = "-"
+minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+minBtn.TextSize = 22
+minBtn.Font = Enum.Font.GothamBold
+minBtn.Parent = panel
+local bigBtn = Instance.new("TextButton")
+bigBtn.Size = UDim2.fromOffset(34, 34)
+bigBtn.Position = UDim2.fromOffset(576, 14)
+bigBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 84)
+bigBtn.Text = "+"
+bigBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+bigBtn.TextSize = 20
+bigBtn.Font = Enum.Font.GothamBold
+bigBtn.Parent = panel
+
+local lastBall = 0
+local function openPanel()
+    panel.Visible = true
+    ball.Visible = false
+end
+local function onBall()
+    if tick() - lastBall < 0.35 then return end
+    lastBall = tick()
+    openPanel()
+end
+
+-- 点击三种信号就地绑定, 不让绑定落到最后一段
+local function bind(obj, ev, fn)
+    pcall(function()
+        local sig = obj[ev]
+        if sig then sig:Connect(fn) end
+    end)
+end
+bind(ball, "MouseButton1Click", onBall)
+bind(ball, "TouchTap", onBall)
+bind(ball, "Activated", onBall)
+
+local lastCheck = 0
+local function onCheck()
+    if tick() - lastCheck < 0.35 then return end
+    lastCheck = tick()
+    picked = not picked
+    checkBtn.Text = picked and "[x] 已选定" or "[ ] 选定此图"
+    checkBtn.BackgroundColor3 = picked and MINT or Color3.fromRGB(40, 42, 62)
+end
+bind(checkBtn, "MouseButton1Click", onCheck)
+bind(checkBtn, "TouchTap", onCheck)
+bind(checkBtn, "Activated", onCheck)
+
+local lastGo = 0
+local function onGo()
+    if tick() - lastGo < 0.4 then return end
+    lastGo = tick()
+    if not picked then
+        picked = true
+        checkBtn.Text = "[x] 已选定"
+        checkBtn.BackgroundColor3 = MINT
+    end
+    if goToScene then task.spawn(goToScene) end
+end
+bind(goBtn, "MouseButton1Click", onGo)
+bind(goBtn, "TouchTap", onGo)
+bind(goBtn, "Activated", onGo)
+
+local lastBack = 0
+local function onBack()
+    if tick() - lastBack < 0.4 then return end
+    lastBack = tick()
+    if goBack then task.spawn(goBack) end
+end
+bind(backBtn, "MouseButton1Click", onBack)
+bind(backBtn, "TouchTap", onBack)
+bind(backBtn, "Activated", onBack)
+
+bind(minBtn, "MouseButton1Click", function()
+    panel.Visible = false
+    ball.Visible = true
+end)
+local enlarged = false
+bind(bigBtn, "MouseButton1Click", function()
+    enlarged = not enlarged
+    panel.Size = enlarged and UDim2.fromOffset(760, 430) or UDim2.fromOffset(620, 360)
+end)
+
+local dragging, dragInput, dragStart, startPos
 ball.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
-        moved = false
         dragStart = input.Position
         startPos = ball.Position
         input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-            end
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
         end)
     end
 end)
-
 ball.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
         dragInput = input
     end
 end)
-
 UserInputService.InputChanged:Connect(function(input)
     if input == dragInput and dragging then
-        local delta = input.Position - dragStart
-        if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then
-            moved = true
-            ball.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
+        local d = input.Position - dragStart
+        if math.abs(d.X) > 3 or math.abs(d.Y) > 3 then
+            ball.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
         end
     end
 end)
 
--- 打开/关闭只查 UI 表, 窗口还没建好也不报错
-UI.open = function()
-    if UI.win then UI.win.Visible = true end
-    if UI.refresh then pcall(UI.refresh) end
-    ball.Visible = false
+-- 启动直接把横向面板开出来, 不用先赌圆球能不能点
+openPanel()
+local function decor03(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.239) * 67, 14, math.sin(2.239) * 67)) * CFrame.Angles(0, -2.239, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.556) * 76, 17, math.sin(2.556) * 76)) * CFrame.Angles(0, -2.556, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.873) * 85, 20, math.sin(2.873) * 85)) * CFrame.Angles(0, -2.873, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.19) * 94, 2, math.sin(3.19) * 94)) * CFrame.Angles(0, -3.19, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.507) * 103, 5, math.sin(3.507) * 103)) * CFrame.Angles(0, -3.507, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.824) * 112, 8, math.sin(3.824) * 112)) * CFrame.Angles(0, -3.824, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.141) * 40, 11, math.sin(4.141) * 40)) * CFrame.Angles(0, -4.141, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.458) * 49, 14, math.sin(4.458) * 49)) * CFrame.Angles(0, -4.458, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.775) * 58, 17, math.sin(4.775) * 58)) * CFrame.Angles(0, -4.775, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.092) * 67, 20, math.sin(5.092) * 67)) * CFrame.Angles(0, -5.092, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.409) * 76, 2, math.sin(5.409) * 76)) * CFrame.Angles(0, -5.409, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.726) * 85, 5, math.sin(5.726) * 85)) * CFrame.Angles(0, -5.726, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.043) * 94, 8, math.sin(6.043) * 94)) * CFrame.Angles(0, -6.043, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0768) * 103, 11, math.sin(0.0768) * 103)) * CFrame.Angles(0, -0.0768, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3938) * 112, 14, math.sin(0.3938) * 112)) * CFrame.Angles(0, -0.3938, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7108) * 40, 17, math.sin(0.7108) * 40)) * CFrame.Angles(0, -0.7108, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0278) * 49, 20, math.sin(1.0278) * 49)) * CFrame.Angles(0, -1.0278, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3448) * 58, 2, math.sin(1.3448) * 58)) * CFrame.Angles(0, -1.3448, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6618) * 67, 5, math.sin(1.6618) * 67)) * CFrame.Angles(0, -1.6618, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9788) * 76, 8, math.sin(1.9788) * 76)) * CFrame.Angles(0, -1.9788, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2958) * 85, 11, math.sin(2.2958) * 85)) * CFrame.Angles(0, -2.2958, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6128) * 94, 14, math.sin(2.6128) * 94)) * CFrame.Angles(0, -2.6128, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9298) * 103, 17, math.sin(2.9298) * 103)) * CFrame.Angles(0, -2.9298, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2468) * 112, 20, math.sin(3.2468) * 112)) * CFrame.Angles(0, -3.2468, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5638) * 40, 2, math.sin(3.5638) * 40)) * CFrame.Angles(0, -3.5638, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8808) * 49, 5, math.sin(3.8808) * 49)) * CFrame.Angles(0, -3.8808, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1978) * 58, 8, math.sin(4.1978) * 58)) * CFrame.Angles(0, -4.1978, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5148) * 67, 11, math.sin(4.5148) * 67)) * CFrame.Angles(0, -4.5148, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8318) * 76, 14, math.sin(4.8318) * 76)) * CFrame.Angles(0, -4.8318, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1488) * 85, 17, math.sin(5.1488) * 85)) * CFrame.Angles(0, -5.1488, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4658) * 94, 20, math.sin(5.4658) * 94)) * CFrame.Angles(0, -5.4658, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7828) * 103, 2, math.sin(5.7828) * 103)) * CFrame.Angles(0, -5.7828, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0998) * 112, 5, math.sin(6.0998) * 112)) * CFrame.Angles(0, -6.0998, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1336) * 40, 8, math.sin(0.1336) * 40)) * CFrame.Angles(0, -0.1336, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4506) * 49, 11, math.sin(0.4506) * 49)) * CFrame.Angles(0, -0.4506, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7676) * 58, 14, math.sin(0.7676) * 58)) * CFrame.Angles(0, -0.7676, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
 end
-UI.close = function()
-    if UI.win then UI.win.Visible = false end
-    ball.Visible = true
-end
-
--- 点击去重: 三种信号可能同时来, 0.35 秒内只算一次
-local lastTap = 0
-local function onBallTap()
-    -- 不再用 moved 吞点击: 手机按下时轻微抖动很常见, 会把点击误判成拖拽
-    local now = tick()
-    if now - lastTap < 0.35 then return end
-    lastTap = now
-    if inside and UI.returnHome then
-        UI.returnHome()
-    else
-        UI.open()
+table.insert(DECOR_FNS, decor03)
+-- >>>>>>>>>> 第 03 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 04 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 04 段: 专属启动动画与常驻环境动画 | 原生 Instance.new / 无外链 / 无第三方库
+-- 专属启动动画 + 环境常动, 不是死板静态堆块
+local function introSky(F)
+    local parts = grabParts(F, 64)
+    for i, d in ipairs(parts) do
+        d.part.CFrame = d.target + Vector3.new(0, 120 + (i % 7) * 14, 0)
+        d.part.Transparency = 1
     end
+    for i, d in ipairs(parts) do
+        tweenTo(d.part, { CFrame = d.target, Transparency = d.orig }, 1.5, Enum.EasingStyle.Bounce)
+        task.wait(0.02)
+    end
+    for i = 0, 13 do
+        local a = (i / 14) * math.pi * 2
+        local beam = place(F, { Size = Vector3.new(2, 46, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(a) * 58, 30, math.sin(a) * 58)), Material = Enum.Material.Neon, Color = GLASS, Transparency = 0.7 })
+        tweenTo(beam, { Transparency = 0.15 }, 0.9)
+        task.wait(0.05)
+    end
+    task.wait(1.7)
 end
-
--- 三连: MouseButton1Click 手机最稳, TouchTap 触摸兜底, Activated 桌面端
-local okClick = pcall(function()
-    ball.MouseButton1Click:Connect(onBallTap)
-end)
-local okTouch = pcall(function()
-    ball.TouchTap:Connect(onBallTap)
-end)
-local okAct = pcall(function()
-    ball.Activated:Connect(onBallTap)
-end)
-if not okClick and not okTouch and not okAct then
-    -- 极老执行器: 退到 InputEnded 手动判定一次按下抬起
-    ball.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            onBallTap()
-        end
-    end)
-end
--- >>>>>>>>>> 第 2 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 3 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 3 段 / 24
--- 本段: 屏幕正中正方形窗口 420x420, 拖拽防抖, 最小化/放大/删除三键
-local win = Instance.new("Frame")
-win.Name = "SonicWin"
-win.Size = UDim2.fromOffset(440, 440)
-win.AnchorPoint = Vector2.new(0.5, 0.5)
-win.Position = UDim2.new(0.5, 0, 0.5, 0)
-win.BackgroundColor3 = Color3.fromRGB(18, 20, 32)
-win.BorderSizePixel = 0
-win.Visible = false
-win.Parent = gui
-UI.win = win
-
-local winCorner = Instance.new("UICorner")
-winCorner.CornerRadius = UDim.new(0.04, 0)
-winCorner.Parent = win
-
-local winStroke = Instance.new("UIStroke")
-winStroke.Thickness = 2
-winStroke.Color = MINT
-winStroke.Transparency = 0.35
-winStroke.Parent = win
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -110, 0, 34)
-title.Position = UDim2.new(0, 12, 0, 6)
-title.BackgroundTransparency = 1
-title.Text = "S O N I C  |  李佳 (yuh5710t)"
-title.TextColor3 = WHITE
-title.TextSize = 14
-title.Font = Enum.Font.GothamBold
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = win
-
-local function makeTopBtn(name, x, txt, col)
-    local b = Instance.new("TextButton")
-    b.Name = name
-    b.Size = UDim2.fromOffset(28, 28)
-    b.Position = UDim2.new(1, x, 0, 7)
-    b.BackgroundColor3 = col
-    b.Text = txt
-    b.TextColor3 = WHITE
-    b.TextSize = 14
-    b.Font = Enum.Font.GothamBold
-    b.Parent = win
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0.3, 0)
-    c.Parent = b
-    return b
-end
-
-local btnMin = makeTopBtn("Min", -96, "-", Color3.fromRGB(70, 80, 120))
-local btnMax = makeTopBtn("Max", -64, "+", Color3.fromRGB(70, 110, 90))
-local btnDel = makeTopBtn("Del", -32, "x", Color3.fromRGB(150, 60, 70))
-
--- 窗口拖拽, 阈值 3, 点按钮不会把窗口拖跑
-local wDrag, wInput, wStart, wPos = false, nil, nil, nil
-win.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        wDrag = true
-        wStart = input.Position
-        wPos = win.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                wDrag = false
+local function ambientMap()
+task.spawn(function()
+    while ambientRunning and sceneFolder and sceneFolder.Parent do
+        local F = sceneFolder
+        for _, c in ipairs(F:GetDescendants()) do
+            if c.Name == "RuneRing" then
+                pcall(function() c.CFrame = c.CFrame * CFrame.Angles(0, math.rad(1.4), 0) end)
             end
+            if c.Name == "Chime" then
+                pcall(function() c.CFrame = c.CFrame * CFrame.Angles(math.rad(0.8), 0, 0) end)
+            end
+        end
+        task.wait(0.07)
+    end
+end)
+end
+local function decor04(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0798) * 76, 11, math.sin(5.0798) * 76)) * CFrame.Angles(0, -5.0798, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3968) * 85, 14, math.sin(5.3968) * 85)) * CFrame.Angles(0, -5.3968, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7138) * 94, 17, math.sin(5.7138) * 94)) * CFrame.Angles(0, -5.7138, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0308) * 103, 20, math.sin(6.0308) * 103)) * CFrame.Angles(0, -6.0308, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0646) * 112, 2, math.sin(0.0646) * 112)) * CFrame.Angles(0, -0.0646, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3816) * 40, 5, math.sin(0.3816) * 40)) * CFrame.Angles(0, -0.3816, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6986) * 49, 8, math.sin(0.6986) * 49)) * CFrame.Angles(0, -0.6986, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0156) * 58, 11, math.sin(1.0156) * 58)) * CFrame.Angles(0, -1.0156, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3326) * 67, 14, math.sin(1.3326) * 67)) * CFrame.Angles(0, -1.3326, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6496) * 76, 17, math.sin(1.6496) * 76)) * CFrame.Angles(0, -1.6496, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9666) * 85, 20, math.sin(1.9666) * 85)) * CFrame.Angles(0, -1.9666, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2836) * 94, 2, math.sin(2.2836) * 94)) * CFrame.Angles(0, -2.2836, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6006) * 103, 5, math.sin(2.6006) * 103)) * CFrame.Angles(0, -2.6006, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9176) * 112, 8, math.sin(2.9176) * 112)) * CFrame.Angles(0, -2.9176, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2346) * 40, 11, math.sin(3.2346) * 40)) * CFrame.Angles(0, -3.2346, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5516) * 49, 14, math.sin(3.5516) * 49)) * CFrame.Angles(0, -3.5516, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8686) * 58, 17, math.sin(3.8686) * 58)) * CFrame.Angles(0, -3.8686, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1856) * 67, 20, math.sin(4.1856) * 67)) * CFrame.Angles(0, -4.1856, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5026) * 76, 2, math.sin(4.5026) * 76)) * CFrame.Angles(0, -4.5026, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8196) * 85, 5, math.sin(4.8196) * 85)) * CFrame.Angles(0, -4.8196, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1366) * 94, 8, math.sin(5.1366) * 94)) * CFrame.Angles(0, -5.1366, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4536) * 103, 11, math.sin(5.4536) * 103)) * CFrame.Angles(0, -5.4536, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7706) * 112, 14, math.sin(5.7706) * 112)) * CFrame.Angles(0, -5.7706, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0876) * 40, 17, math.sin(6.0876) * 40)) * CFrame.Angles(0, -6.0876, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1214) * 49, 20, math.sin(0.1214) * 49)) * CFrame.Angles(0, -0.1214, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4384) * 58, 2, math.sin(0.4384) * 58)) * CFrame.Angles(0, -0.4384, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7554) * 67, 5, math.sin(0.7554) * 67)) * CFrame.Angles(0, -0.7554, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0724) * 76, 8, math.sin(1.0724) * 76)) * CFrame.Angles(0, -1.0724, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3894) * 85, 11, math.sin(1.3894) * 85)) * CFrame.Angles(0, -1.3894, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7064) * 94, 14, math.sin(1.7064) * 94)) * CFrame.Angles(0, -1.7064, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0234) * 103, 17, math.sin(2.0234) * 103)) * CFrame.Angles(0, -2.0234, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3404) * 112, 20, math.sin(2.3404) * 112)) * CFrame.Angles(0, -2.3404, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6574) * 40, 2, math.sin(2.6574) * 40)) * CFrame.Angles(0, -2.6574, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9744) * 49, 5, math.sin(2.9744) * 49)) * CFrame.Angles(0, -2.9744, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2914) * 58, 8, math.sin(3.2914) * 58)) * CFrame.Angles(0, -3.2914, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6084) * 67, 11, math.sin(3.6084) * 67)) * CFrame.Angles(0, -3.6084, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9254) * 76, 14, math.sin(3.9254) * 76)) * CFrame.Angles(0, -3.9254, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2424) * 85, 17, math.sin(4.2424) * 85)) * CFrame.Angles(0, -4.2424, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5594) * 94, 20, math.sin(4.5594) * 94)) * CFrame.Angles(0, -4.5594, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8764) * 103, 2, math.sin(4.8764) * 103)) * CFrame.Angles(0, -4.8764, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1934) * 112, 5, math.sin(5.1934) * 112)) * CFrame.Angles(0, -5.1934, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5104) * 40, 8, math.sin(5.5104) * 40)) * CFrame.Angles(0, -5.5104, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8274) * 49, 11, math.sin(5.8274) * 49)) * CFrame.Angles(0, -5.8274, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1444) * 58, 14, math.sin(6.1444) * 58)) * CFrame.Angles(0, -6.1444, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1782) * 67, 17, math.sin(0.1782) * 67)) * CFrame.Angles(0, -0.1782, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4952) * 76, 20, math.sin(0.4952) * 76)) * CFrame.Angles(0, -0.4952, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8122) * 85, 2, math.sin(0.8122) * 85)) * CFrame.Angles(0, -0.8122, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1292) * 94, 5, math.sin(1.1292) * 94)) * CFrame.Angles(0, -1.1292, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4462) * 103, 8, math.sin(1.4462) * 103)) * CFrame.Angles(0, -1.4462, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7632) * 112, 11, math.sin(1.7632) * 112)) * CFrame.Angles(0, -1.7632, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0802) * 40, 14, math.sin(2.0802) * 40)) * CFrame.Angles(0, -2.0802, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3972) * 49, 17, math.sin(2.3972) * 49)) * CFrame.Angles(0, -2.3972, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7142) * 58, 20, math.sin(2.7142) * 58)) * CFrame.Angles(0, -2.7142, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0312) * 67, 2, math.sin(3.0312) * 67)) * CFrame.Angles(0, -3.0312, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3482) * 76, 5, math.sin(3.3482) * 76)) * CFrame.Angles(0, -3.3482, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6652) * 85, 8, math.sin(3.6652) * 85)) * CFrame.Angles(0, -3.6652, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9822) * 94, 11, math.sin(3.9822) * 94)) * CFrame.Angles(0, -3.9822, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2992) * 103, 14, math.sin(4.2992) * 103)) * CFrame.Angles(0, -4.2992, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6162) * 112, 17, math.sin(4.6162) * 112)) * CFrame.Angles(0, -4.6162, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9332) * 40, 20, math.sin(4.9332) * 40)) * CFrame.Angles(0, -4.9332, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2502) * 49, 2, math.sin(5.2502) * 49)) * CFrame.Angles(0, -5.2502, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5672) * 58, 5, math.sin(5.5672) * 58)) * CFrame.Angles(0, -5.5672, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8842) * 67, 8, math.sin(5.8842) * 67)) * CFrame.Angles(0, -5.8842, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2012) * 76, 11, math.sin(6.2012) * 76)) * CFrame.Angles(0, -6.2012, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.235) * 85, 14, math.sin(0.235) * 85)) * CFrame.Angles(0, -0.235, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.552) * 94, 17, math.sin(0.552) * 94)) * CFrame.Angles(0, -0.552, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.869) * 103, 20, math.sin(0.869) * 103)) * CFrame.Angles(0, -0.869, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.186) * 112, 2, math.sin(1.186) * 112)) * CFrame.Angles(0, -1.186, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.503) * 40, 5, math.sin(1.503) * 40)) * CFrame.Angles(0, -1.503, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.82) * 49, 8, math.sin(1.82) * 49)) * CFrame.Angles(0, -1.82, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.137) * 58, 11, math.sin(2.137) * 58)) * CFrame.Angles(0, -2.137, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.454) * 67, 14, math.sin(2.454) * 67)) * CFrame.Angles(0, -2.454, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.771) * 76, 17, math.sin(2.771) * 76)) * CFrame.Angles(0, -2.771, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.088) * 85, 20, math.sin(3.088) * 85)) * CFrame.Angles(0, -3.088, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.405) * 94, 2, math.sin(3.405) * 94)) * CFrame.Angles(0, -3.405, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.722) * 103, 5, math.sin(3.722) * 103)) * CFrame.Angles(0, -3.722, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.039) * 112, 8, math.sin(4.039) * 112)) * CFrame.Angles(0, -4.039, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.356) * 40, 11, math.sin(4.356) * 40)) * CFrame.Angles(0, -4.356, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.673) * 49, 14, math.sin(4.673) * 49)) * CFrame.Angles(0, -4.673, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.99) * 58, 17, math.sin(4.99) * 58)) * CFrame.Angles(0, -4.99, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.307) * 67, 20, math.sin(5.307) * 67)) * CFrame.Angles(0, -5.307, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.624) * 76, 2, math.sin(5.624) * 76)) * CFrame.Angles(0, -5.624, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.941) * 85, 5, math.sin(5.941) * 85)) * CFrame.Angles(0, -5.941, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.258) * 94, 8, math.sin(6.258) * 94)) * CFrame.Angles(0, -6.258, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2918) * 103, 11, math.sin(0.2918) * 103)) * CFrame.Angles(0, -0.2918, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6088) * 112, 14, math.sin(0.6088) * 112)) * CFrame.Angles(0, -0.6088, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9258) * 40, 17, math.sin(0.9258) * 40)) * CFrame.Angles(0, -0.9258, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2428) * 49, 20, math.sin(1.2428) * 49)) * CFrame.Angles(0, -1.2428, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5598) * 58, 2, math.sin(1.5598) * 58)) * CFrame.Angles(0, -1.5598, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8768) * 67, 5, math.sin(1.8768) * 67)) * CFrame.Angles(0, -1.8768, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1938) * 76, 8, math.sin(2.1938) * 76)) * CFrame.Angles(0, -2.1938, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5108) * 85, 11, math.sin(2.5108) * 85)) * CFrame.Angles(0, -2.5108, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8278) * 94, 14, math.sin(2.8278) * 94)) * CFrame.Angles(0, -2.8278, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1448) * 103, 17, math.sin(3.1448) * 103)) * CFrame.Angles(0, -3.1448, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4618) * 112, 20, math.sin(3.4618) * 112)) * CFrame.Angles(0, -3.4618, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7788) * 40, 2, math.sin(3.7788) * 40)) * CFrame.Angles(0, -3.7788, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0958) * 49, 5, math.sin(4.0958) * 49)) * CFrame.Angles(0, -4.0958, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4128) * 58, 8, math.sin(4.4128) * 58)) * CFrame.Angles(0, -4.4128, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7298) * 67, 11, math.sin(4.7298) * 67)) * CFrame.Angles(0, -4.7298, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0468) * 76, 14, math.sin(5.0468) * 76)) * CFrame.Angles(0, -5.0468, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3638) * 85, 17, math.sin(5.3638) * 85)) * CFrame.Angles(0, -5.3638, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6808) * 94, 20, math.sin(5.6808) * 94)) * CFrame.Angles(0, -5.6808, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9978) * 103, 2, math.sin(5.9978) * 103)) * CFrame.Angles(0, -5.9978, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0316) * 112, 5, math.sin(0.0316) * 112)) * CFrame.Angles(0, -0.0316, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3486) * 40, 8, math.sin(0.3486) * 40)) * CFrame.Angles(0, -0.3486, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6656) * 49, 11, math.sin(0.6656) * 49)) * CFrame.Angles(0, -0.6656, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9826) * 58, 14, math.sin(0.9826) * 58)) * CFrame.Angles(0, -0.9826, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2996) * 67, 17, math.sin(1.2996) * 67)) * CFrame.Angles(0, -1.2996, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6166) * 76, 20, math.sin(1.6166) * 76)) * CFrame.Angles(0, -1.6166, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9336) * 85, 2, math.sin(1.9336) * 85)) * CFrame.Angles(0, -1.9336, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2506) * 94, 5, math.sin(2.2506) * 94)) * CFrame.Angles(0, -2.2506, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5676) * 103, 8, math.sin(2.5676) * 103)) * CFrame.Angles(0, -2.5676, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8846) * 112, 11, math.sin(2.8846) * 112)) * CFrame.Angles(0, -2.8846, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2016) * 40, 14, math.sin(3.2016) * 40)) * CFrame.Angles(0, -3.2016, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5186) * 49, 17, math.sin(3.5186) * 49)) * CFrame.Angles(0, -3.5186, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8356) * 58, 20, math.sin(3.8356) * 58)) * CFrame.Angles(0, -3.8356, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1526) * 67, 2, math.sin(4.1526) * 67)) * CFrame.Angles(0, -4.1526, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4696) * 76, 5, math.sin(4.4696) * 76)) * CFrame.Angles(0, -4.4696, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7866) * 85, 8, math.sin(4.7866) * 85)) * CFrame.Angles(0, -4.7866, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1036) * 94, 11, math.sin(5.1036) * 94)) * CFrame.Angles(0, -5.1036, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4206) * 103, 14, math.sin(5.4206) * 103)) * CFrame.Angles(0, -5.4206, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7376) * 112, 17, math.sin(5.7376) * 112)) * CFrame.Angles(0, -5.7376, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0546) * 40, 20, math.sin(6.0546) * 40)) * CFrame.Angles(0, -6.0546, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0885) * 49, 2, math.sin(0.0885) * 49)) * CFrame.Angles(0, -0.0885, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4055) * 58, 5, math.sin(0.4055) * 58)) * CFrame.Angles(0, -0.4055, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7225) * 67, 8, math.sin(0.7225) * 67)) * CFrame.Angles(0, -0.7225, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0395) * 76, 11, math.sin(1.0395) * 76)) * CFrame.Angles(0, -1.0395, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3565) * 85, 14, math.sin(1.3565) * 85)) * CFrame.Angles(0, -1.3565, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6735) * 94, 17, math.sin(1.6735) * 94)) * CFrame.Angles(0, -1.6735, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9905) * 103, 20, math.sin(1.9905) * 103)) * CFrame.Angles(0, -1.9905, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3075) * 112, 2, math.sin(2.3075) * 112)) * CFrame.Angles(0, -2.3075, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6245) * 40, 5, math.sin(2.6245) * 40)) * CFrame.Angles(0, -2.6245, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9415) * 49, 8, math.sin(2.9415) * 49)) * CFrame.Angles(0, -2.9415, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2585) * 58, 11, math.sin(3.2585) * 58)) * CFrame.Angles(0, -3.2585, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5755) * 67, 14, math.sin(3.5755) * 67)) * CFrame.Angles(0, -3.5755, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8925) * 76, 17, math.sin(3.8925) * 76)) * CFrame.Angles(0, -3.8925, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2095) * 85, 20, math.sin(4.2095) * 85)) * CFrame.Angles(0, -4.2095, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5265) * 94, 2, math.sin(4.5265) * 94)) * CFrame.Angles(0, -4.5265, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8435) * 103, 5, math.sin(4.8435) * 103)) * CFrame.Angles(0, -4.8435, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1605) * 112, 8, math.sin(5.1605) * 112)) * CFrame.Angles(0, -5.1605, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4775) * 40, 11, math.sin(5.4775) * 40)) * CFrame.Angles(0, -5.4775, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7945) * 49, 14, math.sin(5.7945) * 49)) * CFrame.Angles(0, -5.7945, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1115) * 58, 17, math.sin(6.1115) * 58)) * CFrame.Angles(0, -6.1115, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1453) * 67, 20, math.sin(0.1453) * 67)) * CFrame.Angles(0, -0.1453, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4623) * 76, 2, math.sin(0.4623) * 76)) * CFrame.Angles(0, -0.4623, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7793) * 85, 5, math.sin(0.7793) * 85)) * CFrame.Angles(0, -0.7793, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0963) * 94, 8, math.sin(1.0963) * 94)) * CFrame.Angles(0, -1.0963, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4133) * 103, 11, math.sin(1.4133) * 103)) * CFrame.Angles(0, -1.4133, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7303) * 112, 14, math.sin(1.7303) * 112)) * CFrame.Angles(0, -1.7303, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0473) * 40, 17, math.sin(2.0473) * 40)) * CFrame.Angles(0, -2.0473, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3643) * 49, 20, math.sin(2.3643) * 49)) * CFrame.Angles(0, -2.3643, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6813) * 58, 2, math.sin(2.6813) * 58)) * CFrame.Angles(0, -2.6813, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9983) * 67, 5, math.sin(2.9983) * 67)) * CFrame.Angles(0, -2.9983, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3153) * 76, 8, math.sin(3.3153) * 76)) * CFrame.Angles(0, -3.3153, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6323) * 85, 11, math.sin(3.6323) * 85)) * CFrame.Angles(0, -3.6323, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9493) * 94, 14, math.sin(3.9493) * 94)) * CFrame.Angles(0, -3.9493, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2663) * 103, 17, math.sin(4.2663) * 103)) * CFrame.Angles(0, -4.2663, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor04)
+-- >>>>>>>>>> 第 04 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 05 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 05 段: 贴地地基与外圈铺装 | 原生 Instance.new / 无外链 / 无第三方库
+-- 地基: 全部贴地, 不悬空, 装饰件关碰撞关阴影
+place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(5, 230, 230), CFrame = CFrame.new(CENTER + Vector3.new(0, -3, 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.45 })
+place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(4, 196, 196), CFrame = CFrame.new(CENTER + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Marble, Color = MARBLE, Transparency = 0.3 })
+for i = 0, 23 do
+    local a = (i / 24) * math.pi * 2
+    place(F, { Size = Vector3.new(3, 7, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(a) * 108, 6, math.sin(a) * 108)), Material = Enum.Material.Metal, Color = GOLD })
+end
+local function decor05(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6373) * 85, 8, math.sin(1.6373) * 85)) * CFrame.Angles(0, -1.6373, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9543) * 94, 11, math.sin(1.9543) * 94)) * CFrame.Angles(0, -1.9543, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2713) * 103, 14, math.sin(2.2713) * 103)) * CFrame.Angles(0, -2.2713, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5883) * 112, 17, math.sin(2.5883) * 112)) * CFrame.Angles(0, -2.5883, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9053) * 40, 20, math.sin(2.9053) * 40)) * CFrame.Angles(0, -2.9053, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2223) * 49, 2, math.sin(3.2223) * 49)) * CFrame.Angles(0, -3.2223, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5393) * 58, 5, math.sin(3.5393) * 58)) * CFrame.Angles(0, -3.5393, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8563) * 67, 8, math.sin(3.8563) * 67)) * CFrame.Angles(0, -3.8563, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1733) * 76, 11, math.sin(4.1733) * 76)) * CFrame.Angles(0, -4.1733, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4903) * 85, 14, math.sin(4.4903) * 85)) * CFrame.Angles(0, -4.4903, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8073) * 94, 17, math.sin(4.8073) * 94)) * CFrame.Angles(0, -4.8073, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1243) * 103, 20, math.sin(5.1243) * 103)) * CFrame.Angles(0, -5.1243, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4413) * 112, 2, math.sin(5.4413) * 112)) * CFrame.Angles(0, -5.4413, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7583) * 40, 5, math.sin(5.7583) * 40)) * CFrame.Angles(0, -5.7583, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0753) * 49, 8, math.sin(6.0753) * 49)) * CFrame.Angles(0, -6.0753, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1091) * 58, 11, math.sin(0.1091) * 58)) * CFrame.Angles(0, -0.1091, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4261) * 67, 14, math.sin(0.4261) * 67)) * CFrame.Angles(0, -0.4261, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7431) * 76, 17, math.sin(0.7431) * 76)) * CFrame.Angles(0, -0.7431, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0601) * 85, 20, math.sin(1.0601) * 85)) * CFrame.Angles(0, -1.0601, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3771) * 94, 2, math.sin(1.3771) * 94)) * CFrame.Angles(0, -1.3771, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6941) * 103, 5, math.sin(1.6941) * 103)) * CFrame.Angles(0, -1.6941, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0111) * 112, 8, math.sin(2.0111) * 112)) * CFrame.Angles(0, -2.0111, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3281) * 40, 11, math.sin(2.3281) * 40)) * CFrame.Angles(0, -2.3281, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6451) * 49, 14, math.sin(2.6451) * 49)) * CFrame.Angles(0, -2.6451, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9621) * 58, 17, math.sin(2.9621) * 58)) * CFrame.Angles(0, -2.9621, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2791) * 67, 20, math.sin(3.2791) * 67)) * CFrame.Angles(0, -3.2791, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5961) * 76, 2, math.sin(3.5961) * 76)) * CFrame.Angles(0, -3.5961, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9131) * 85, 5, math.sin(3.9131) * 85)) * CFrame.Angles(0, -3.9131, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2301) * 94, 8, math.sin(4.2301) * 94)) * CFrame.Angles(0, -4.2301, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5471) * 103, 11, math.sin(4.5471) * 103)) * CFrame.Angles(0, -4.5471, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8641) * 112, 14, math.sin(4.8641) * 112)) * CFrame.Angles(0, -4.8641, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1811) * 40, 17, math.sin(5.1811) * 40)) * CFrame.Angles(0, -5.1811, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4981) * 49, 20, math.sin(5.4981) * 49)) * CFrame.Angles(0, -5.4981, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8151) * 58, 2, math.sin(5.8151) * 58)) * CFrame.Angles(0, -5.8151, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1321) * 67, 5, math.sin(6.1321) * 67)) * CFrame.Angles(0, -6.1321, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1659) * 76, 8, math.sin(0.1659) * 76)) * CFrame.Angles(0, -0.1659, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4829) * 85, 11, math.sin(0.4829) * 85)) * CFrame.Angles(0, -0.4829, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7999) * 94, 14, math.sin(0.7999) * 94)) * CFrame.Angles(0, -0.7999, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1169) * 103, 17, math.sin(1.1169) * 103)) * CFrame.Angles(0, -1.1169, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4339) * 112, 20, math.sin(1.4339) * 112)) * CFrame.Angles(0, -1.4339, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7509) * 40, 2, math.sin(1.7509) * 40)) * CFrame.Angles(0, -1.7509, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0679) * 49, 5, math.sin(2.0679) * 49)) * CFrame.Angles(0, -2.0679, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3849) * 58, 8, math.sin(2.3849) * 58)) * CFrame.Angles(0, -2.3849, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7019) * 67, 11, math.sin(2.7019) * 67)) * CFrame.Angles(0, -2.7019, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0189) * 76, 14, math.sin(3.0189) * 76)) * CFrame.Angles(0, -3.0189, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3359) * 85, 17, math.sin(3.3359) * 85)) * CFrame.Angles(0, -3.3359, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6529) * 94, 20, math.sin(3.6529) * 94)) * CFrame.Angles(0, -3.6529, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9699) * 103, 2, math.sin(3.9699) * 103)) * CFrame.Angles(0, -3.9699, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2869) * 112, 5, math.sin(4.2869) * 112)) * CFrame.Angles(0, -4.2869, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6039) * 40, 8, math.sin(4.6039) * 40)) * CFrame.Angles(0, -4.6039, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9209) * 49, 11, math.sin(4.9209) * 49)) * CFrame.Angles(0, -4.9209, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2379) * 58, 14, math.sin(5.2379) * 58)) * CFrame.Angles(0, -5.2379, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5549) * 67, 17, math.sin(5.5549) * 67)) * CFrame.Angles(0, -5.5549, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8719) * 76, 20, math.sin(5.8719) * 76)) * CFrame.Angles(0, -5.8719, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1889) * 85, 2, math.sin(6.1889) * 85)) * CFrame.Angles(0, -6.1889, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2227) * 94, 5, math.sin(0.2227) * 94)) * CFrame.Angles(0, -0.2227, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5397) * 103, 8, math.sin(0.5397) * 103)) * CFrame.Angles(0, -0.5397, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8567) * 112, 11, math.sin(0.8567) * 112)) * CFrame.Angles(0, -0.8567, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1737) * 40, 14, math.sin(1.1737) * 40)) * CFrame.Angles(0, -1.1737, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4907) * 49, 17, math.sin(1.4907) * 49)) * CFrame.Angles(0, -1.4907, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8077) * 58, 20, math.sin(1.8077) * 58)) * CFrame.Angles(0, -1.8077, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1247) * 67, 2, math.sin(2.1247) * 67)) * CFrame.Angles(0, -2.1247, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4417) * 76, 5, math.sin(2.4417) * 76)) * CFrame.Angles(0, -2.4417, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7587) * 85, 8, math.sin(2.7587) * 85)) * CFrame.Angles(0, -2.7587, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0757) * 94, 11, math.sin(3.0757) * 94)) * CFrame.Angles(0, -3.0757, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3927) * 103, 14, math.sin(3.3927) * 103)) * CFrame.Angles(0, -3.3927, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7097) * 112, 17, math.sin(3.7097) * 112)) * CFrame.Angles(0, -3.7097, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0267) * 40, 20, math.sin(4.0267) * 40)) * CFrame.Angles(0, -4.0267, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3437) * 49, 2, math.sin(4.3437) * 49)) * CFrame.Angles(0, -4.3437, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6607) * 58, 5, math.sin(4.6607) * 58)) * CFrame.Angles(0, -4.6607, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9777) * 67, 8, math.sin(4.9777) * 67)) * CFrame.Angles(0, -4.9777, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2947) * 76, 11, math.sin(5.2947) * 76)) * CFrame.Angles(0, -5.2947, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6117) * 85, 14, math.sin(5.6117) * 85)) * CFrame.Angles(0, -5.6117, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9287) * 94, 17, math.sin(5.9287) * 94)) * CFrame.Angles(0, -5.9287, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2457) * 103, 20, math.sin(6.2457) * 103)) * CFrame.Angles(0, -6.2457, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2796) * 112, 2, math.sin(0.2796) * 112)) * CFrame.Angles(0, -0.2796, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5966) * 40, 5, math.sin(0.5966) * 40)) * CFrame.Angles(0, -0.5966, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9136) * 49, 8, math.sin(0.9136) * 49)) * CFrame.Angles(0, -0.9136, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2306) * 58, 11, math.sin(1.2306) * 58)) * CFrame.Angles(0, -1.2306, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5476) * 67, 14, math.sin(1.5476) * 67)) * CFrame.Angles(0, -1.5476, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8646) * 76, 17, math.sin(1.8646) * 76)) * CFrame.Angles(0, -1.8646, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1816) * 85, 20, math.sin(2.1816) * 85)) * CFrame.Angles(0, -2.1816, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4986) * 94, 2, math.sin(2.4986) * 94)) * CFrame.Angles(0, -2.4986, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8156) * 103, 5, math.sin(2.8156) * 103)) * CFrame.Angles(0, -2.8156, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1326) * 112, 8, math.sin(3.1326) * 112)) * CFrame.Angles(0, -3.1326, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4496) * 40, 11, math.sin(3.4496) * 40)) * CFrame.Angles(0, -3.4496, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7666) * 49, 14, math.sin(3.7666) * 49)) * CFrame.Angles(0, -3.7666, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0836) * 58, 17, math.sin(4.0836) * 58)) * CFrame.Angles(0, -4.0836, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4006) * 67, 20, math.sin(4.4006) * 67)) * CFrame.Angles(0, -4.4006, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7176) * 76, 2, math.sin(4.7176) * 76)) * CFrame.Angles(0, -4.7176, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0346) * 85, 5, math.sin(5.0346) * 85)) * CFrame.Angles(0, -5.0346, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3516) * 94, 8, math.sin(5.3516) * 94)) * CFrame.Angles(0, -5.3516, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6686) * 103, 11, math.sin(5.6686) * 103)) * CFrame.Angles(0, -5.6686, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9856) * 112, 14, math.sin(5.9856) * 112)) * CFrame.Angles(0, -5.9856, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0194) * 40, 17, math.sin(0.0194) * 40)) * CFrame.Angles(0, -0.0194, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3364) * 49, 20, math.sin(0.3364) * 49)) * CFrame.Angles(0, -0.3364, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6534) * 58, 2, math.sin(0.6534) * 58)) * CFrame.Angles(0, -0.6534, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9704) * 67, 5, math.sin(0.9704) * 67)) * CFrame.Angles(0, -0.9704, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2874) * 76, 8, math.sin(1.2874) * 76)) * CFrame.Angles(0, -1.2874, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6044) * 85, 11, math.sin(1.6044) * 85)) * CFrame.Angles(0, -1.6044, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9214) * 94, 14, math.sin(1.9214) * 94)) * CFrame.Angles(0, -1.9214, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2384) * 103, 17, math.sin(2.2384) * 103)) * CFrame.Angles(0, -2.2384, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5554) * 112, 20, math.sin(2.5554) * 112)) * CFrame.Angles(0, -2.5554, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8724) * 40, 2, math.sin(2.8724) * 40)) * CFrame.Angles(0, -2.8724, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1894) * 49, 5, math.sin(3.1894) * 49)) * CFrame.Angles(0, -3.1894, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5064) * 58, 8, math.sin(3.5064) * 58)) * CFrame.Angles(0, -3.5064, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8234) * 67, 11, math.sin(3.8234) * 67)) * CFrame.Angles(0, -3.8234, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1404) * 76, 14, math.sin(4.1404) * 76)) * CFrame.Angles(0, -4.1404, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4574) * 85, 17, math.sin(4.4574) * 85)) * CFrame.Angles(0, -4.4574, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7744) * 94, 20, math.sin(4.7744) * 94)) * CFrame.Angles(0, -4.7744, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0914) * 103, 2, math.sin(5.0914) * 103)) * CFrame.Angles(0, -5.0914, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4084) * 112, 5, math.sin(5.4084) * 112)) * CFrame.Angles(0, -5.4084, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7254) * 40, 8, math.sin(5.7254) * 40)) * CFrame.Angles(0, -5.7254, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0424) * 49, 11, math.sin(6.0424) * 49)) * CFrame.Angles(0, -6.0424, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0762) * 58, 14, math.sin(0.0762) * 58)) * CFrame.Angles(0, -0.0762, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3932) * 67, 17, math.sin(0.3932) * 67)) * CFrame.Angles(0, -0.3932, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7102) * 76, 20, math.sin(0.7102) * 76)) * CFrame.Angles(0, -0.7102, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0272) * 85, 2, math.sin(1.0272) * 85)) * CFrame.Angles(0, -1.0272, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3442) * 94, 5, math.sin(1.3442) * 94)) * CFrame.Angles(0, -1.3442, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6612) * 103, 8, math.sin(1.6612) * 103)) * CFrame.Angles(0, -1.6612, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9782) * 112, 11, math.sin(1.9782) * 112)) * CFrame.Angles(0, -1.9782, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2952) * 40, 14, math.sin(2.2952) * 40)) * CFrame.Angles(0, -2.2952, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6122) * 49, 17, math.sin(2.6122) * 49)) * CFrame.Angles(0, -2.6122, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9292) * 58, 20, math.sin(2.9292) * 58)) * CFrame.Angles(0, -2.9292, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2462) * 67, 2, math.sin(3.2462) * 67)) * CFrame.Angles(0, -3.2462, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5632) * 76, 5, math.sin(3.5632) * 76)) * CFrame.Angles(0, -3.5632, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8802) * 85, 8, math.sin(3.8802) * 85)) * CFrame.Angles(0, -3.8802, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1972) * 94, 11, math.sin(4.1972) * 94)) * CFrame.Angles(0, -4.1972, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5142) * 103, 14, math.sin(4.5142) * 103)) * CFrame.Angles(0, -4.5142, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8312) * 112, 17, math.sin(4.8312) * 112)) * CFrame.Angles(0, -4.8312, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1482) * 40, 20, math.sin(5.1482) * 40)) * CFrame.Angles(0, -5.1482, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4652) * 49, 2, math.sin(5.4652) * 49)) * CFrame.Angles(0, -5.4652, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7822) * 58, 5, math.sin(5.7822) * 58)) * CFrame.Angles(0, -5.7822, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0992) * 67, 8, math.sin(6.0992) * 67)) * CFrame.Angles(0, -6.0992, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.133) * 76, 11, math.sin(0.133) * 76)) * CFrame.Angles(0, -0.133, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.45) * 85, 14, math.sin(0.45) * 85)) * CFrame.Angles(0, -0.45, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.767) * 94, 17, math.sin(0.767) * 94)) * CFrame.Angles(0, -0.767, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.084) * 103, 20, math.sin(1.084) * 103)) * CFrame.Angles(0, -1.084, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.401) * 112, 2, math.sin(1.401) * 112)) * CFrame.Angles(0, -1.401, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.718) * 40, 5, math.sin(1.718) * 40)) * CFrame.Angles(0, -1.718, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.035) * 49, 8, math.sin(2.035) * 49)) * CFrame.Angles(0, -2.035, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.352) * 58, 11, math.sin(2.352) * 58)) * CFrame.Angles(0, -2.352, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.669) * 67, 14, math.sin(2.669) * 67)) * CFrame.Angles(0, -2.669, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.986) * 76, 17, math.sin(2.986) * 76)) * CFrame.Angles(0, -2.986, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.303) * 85, 20, math.sin(3.303) * 85)) * CFrame.Angles(0, -3.303, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.62) * 94, 2, math.sin(3.62) * 94)) * CFrame.Angles(0, -3.62, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.937) * 103, 5, math.sin(3.937) * 103)) * CFrame.Angles(0, -3.937, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.254) * 112, 8, math.sin(4.254) * 112)) * CFrame.Angles(0, -4.254, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.571) * 40, 11, math.sin(4.571) * 40)) * CFrame.Angles(0, -4.571, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.888) * 49, 14, math.sin(4.888) * 49)) * CFrame.Angles(0, -4.888, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.205) * 58, 17, math.sin(5.205) * 58)) * CFrame.Angles(0, -5.205, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.522) * 67, 20, math.sin(5.522) * 67)) * CFrame.Angles(0, -5.522, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.839) * 76, 2, math.sin(5.839) * 76)) * CFrame.Angles(0, -5.839, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.156) * 85, 5, math.sin(6.156) * 85)) * CFrame.Angles(0, -6.156, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1898) * 94, 8, math.sin(0.1898) * 94)) * CFrame.Angles(0, -0.1898, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5068) * 103, 11, math.sin(0.5068) * 103)) * CFrame.Angles(0, -0.5068, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8238) * 112, 14, math.sin(0.8238) * 112)) * CFrame.Angles(0, -0.8238, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1408) * 40, 17, math.sin(1.1408) * 40)) * CFrame.Angles(0, -1.1408, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4578) * 49, 20, math.sin(1.4578) * 49)) * CFrame.Angles(0, -1.4578, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7748) * 58, 2, math.sin(1.7748) * 58)) * CFrame.Angles(0, -1.7748, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0918) * 67, 5, math.sin(2.0918) * 67)) * CFrame.Angles(0, -2.0918, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4088) * 76, 8, math.sin(2.4088) * 76)) * CFrame.Angles(0, -2.4088, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7258) * 85, 11, math.sin(2.7258) * 85)) * CFrame.Angles(0, -2.7258, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0428) * 94, 14, math.sin(3.0428) * 94)) * CFrame.Angles(0, -3.0428, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3598) * 103, 17, math.sin(3.3598) * 103)) * CFrame.Angles(0, -3.3598, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6768) * 112, 20, math.sin(3.6768) * 112)) * CFrame.Angles(0, -3.6768, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9938) * 40, 2, math.sin(3.9938) * 40)) * CFrame.Angles(0, -3.9938, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3108) * 49, 5, math.sin(4.3108) * 49)) * CFrame.Angles(0, -4.3108, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6278) * 58, 8, math.sin(4.6278) * 58)) * CFrame.Angles(0, -4.6278, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9448) * 67, 11, math.sin(4.9448) * 67)) * CFrame.Angles(0, -4.9448, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2618) * 76, 14, math.sin(5.2618) * 76)) * CFrame.Angles(0, -5.2618, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5788) * 85, 17, math.sin(5.5788) * 85)) * CFrame.Angles(0, -5.5788, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8958) * 94, 20, math.sin(5.8958) * 94)) * CFrame.Angles(0, -5.8958, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2128) * 103, 2, math.sin(6.2128) * 103)) * CFrame.Angles(0, -6.2128, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2466) * 112, 5, math.sin(0.2466) * 112)) * CFrame.Angles(0, -0.2466, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5636) * 40, 8, math.sin(0.5636) * 40)) * CFrame.Angles(0, -0.5636, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8806) * 49, 11, math.sin(0.8806) * 49)) * CFrame.Angles(0, -0.8806, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1976) * 58, 14, math.sin(1.1976) * 58)) * CFrame.Angles(0, -1.1976, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5146) * 67, 17, math.sin(1.5146) * 67)) * CFrame.Angles(0, -1.5146, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8316) * 76, 20, math.sin(1.8316) * 76)) * CFrame.Angles(0, -1.8316, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1486) * 85, 2, math.sin(2.1486) * 85)) * CFrame.Angles(0, -2.1486, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4656) * 94, 5, math.sin(2.4656) * 94)) * CFrame.Angles(0, -2.4656, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7826) * 103, 8, math.sin(2.7826) * 103)) * CFrame.Angles(0, -2.7826, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0996) * 112, 11, math.sin(3.0996) * 112)) * CFrame.Angles(0, -3.0996, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4166) * 40, 14, math.sin(3.4166) * 40)) * CFrame.Angles(0, -3.4166, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor05)
+-- >>>>>>>>>> 第 05 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 06 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 06 段: 主体建筑与分组模型 | 原生 Instance.new / 无外链 / 无第三方库
+-- 主体建模: 分组 Model, 先设属性后设 Parent
+local temple = Instance.new("Model")
+temple.Name = "Temple"
+temple.Parent = F
+for i = 0, 11 do
+    local a = (i / 12) * math.pi * 2
+    local x = math.cos(a) * 78
+    local z = math.sin(a) * 78
+    place(temple, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(24, 6, 6), CFrame = CFrame.new(CENTER + Vector3.new(x, 17, z)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Marble, Color = WHITE })
+    place(temple, { Size = Vector3.new(10, 4, 10), CFrame = CFrame.new(CENTER + Vector3.new(x, 30, z)), Material = Enum.Material.Metal, Color = GOLD })
+end
+for i = 0, 3 do
+    local r = 68 - i * 13
+    place(temple, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(4, r * 2, r * 2), CFrame = CFrame.new(CENTER + Vector3.new(0, 34 + i * 8, 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Marble, Color = MARBLE, Transparency = 0.16 })
+end
+place(temple, { Shape = Enum.PartType.Ball, Size = Vector3.new(9, 9, 9), CFrame = CFrame.new(CENTER + Vector3.new(0, 64, 0)), Material = Enum.Material.Metal, Color = GOLD })
+local ring = place(temple, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(1, 84, 84), CFrame = CFrame.new(CENTER + Vector3.new(0, 52, 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Neon, Color = GLASS, Transparency = 0.55 })
+ring.Name = "RuneRing"
+local tBase = place(temple, { Size = Vector3.new(32, 5, 28), CFrame = CFrame.new(CENTER + Vector3.new(0, 10, -24)), Material = Enum.Material.Marble, Color = WHITE })
+place(temple, { Size = Vector3.new(16, 4, 14), CFrame = tBase.CFrame + Vector3.new(0, 5, 0), Material = Enum.Material.Marble, Color = MARBLE2 })
+place(temple, { Size = Vector3.new(16, 22, 5), CFrame = tBase.CFrame + Vector3.new(0, 15, -11), Material = Enum.Material.Marble, Color = WHITE })
+place(temple, { Size = Vector3.new(20, 3, 4), CFrame = tBase.CFrame + Vector3.new(0, 27, -11), Material = Enum.Material.Metal, Color = GOLD })
+for s = -1, 1, 2 do
+    place(temple, { Size = Vector3.new(4, 11, 14), CFrame = tBase.CFrame + Vector3.new(s * 10, 8, 0), Material = Enum.Material.Marble, Color = MARBLE2 })
+    local chime = place(temple, { Size = Vector3.new(2, 14, 2), CFrame = CFrame.new(CENTER + Vector3.new(s * 20, 22, -24)), Material = Enum.Material.Metal, Color = GOLD })
+    chime.Name = "Chime"
+end
+local function decor06(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.478) * 94, 5, math.sin(4.478) * 94)) * CFrame.Angles(0, -4.478, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.795) * 103, 8, math.sin(4.795) * 103)) * CFrame.Angles(0, -4.795, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.112) * 112, 11, math.sin(5.112) * 112)) * CFrame.Angles(0, -5.112, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.429) * 40, 14, math.sin(5.429) * 40)) * CFrame.Angles(0, -5.429, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.746) * 49, 17, math.sin(5.746) * 49)) * CFrame.Angles(0, -5.746, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.063) * 58, 20, math.sin(6.063) * 58)) * CFrame.Angles(0, -6.063, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0969) * 67, 2, math.sin(0.0969) * 67)) * CFrame.Angles(0, -0.0969, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4139) * 76, 5, math.sin(0.4139) * 76)) * CFrame.Angles(0, -0.4139, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7309) * 85, 8, math.sin(0.7309) * 85)) * CFrame.Angles(0, -0.7309, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0479) * 94, 11, math.sin(1.0479) * 94)) * CFrame.Angles(0, -1.0479, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3649) * 103, 14, math.sin(1.3649) * 103)) * CFrame.Angles(0, -1.3649, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6819) * 112, 17, math.sin(1.6819) * 112)) * CFrame.Angles(0, -1.6819, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9989) * 40, 20, math.sin(1.9989) * 40)) * CFrame.Angles(0, -1.9989, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3159) * 49, 2, math.sin(2.3159) * 49)) * CFrame.Angles(0, -2.3159, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6329) * 58, 5, math.sin(2.6329) * 58)) * CFrame.Angles(0, -2.6329, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9499) * 67, 8, math.sin(2.9499) * 67)) * CFrame.Angles(0, -2.9499, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2669) * 76, 11, math.sin(3.2669) * 76)) * CFrame.Angles(0, -3.2669, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5839) * 85, 14, math.sin(3.5839) * 85)) * CFrame.Angles(0, -3.5839, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9009) * 94, 17, math.sin(3.9009) * 94)) * CFrame.Angles(0, -3.9009, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2179) * 103, 20, math.sin(4.2179) * 103)) * CFrame.Angles(0, -4.2179, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5349) * 112, 2, math.sin(4.5349) * 112)) * CFrame.Angles(0, -4.5349, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8519) * 40, 5, math.sin(4.8519) * 40)) * CFrame.Angles(0, -4.8519, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1689) * 49, 8, math.sin(5.1689) * 49)) * CFrame.Angles(0, -5.1689, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4859) * 58, 11, math.sin(5.4859) * 58)) * CFrame.Angles(0, -5.4859, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8029) * 67, 14, math.sin(5.8029) * 67)) * CFrame.Angles(0, -5.8029, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1199) * 76, 17, math.sin(6.1199) * 76)) * CFrame.Angles(0, -6.1199, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1537) * 85, 20, math.sin(0.1537) * 85)) * CFrame.Angles(0, -0.1537, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4707) * 94, 2, math.sin(0.4707) * 94)) * CFrame.Angles(0, -0.4707, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7877) * 103, 5, math.sin(0.7877) * 103)) * CFrame.Angles(0, -0.7877, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1047) * 112, 8, math.sin(1.1047) * 112)) * CFrame.Angles(0, -1.1047, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4217) * 40, 11, math.sin(1.4217) * 40)) * CFrame.Angles(0, -1.4217, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7387) * 49, 14, math.sin(1.7387) * 49)) * CFrame.Angles(0, -1.7387, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0557) * 58, 17, math.sin(2.0557) * 58)) * CFrame.Angles(0, -2.0557, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3727) * 67, 20, math.sin(2.3727) * 67)) * CFrame.Angles(0, -2.3727, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6897) * 76, 2, math.sin(2.6897) * 76)) * CFrame.Angles(0, -2.6897, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0067) * 85, 5, math.sin(3.0067) * 85)) * CFrame.Angles(0, -3.0067, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3237) * 94, 8, math.sin(3.3237) * 94)) * CFrame.Angles(0, -3.3237, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6407) * 103, 11, math.sin(3.6407) * 103)) * CFrame.Angles(0, -3.6407, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9577) * 112, 14, math.sin(3.9577) * 112)) * CFrame.Angles(0, -3.9577, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2747) * 40, 17, math.sin(4.2747) * 40)) * CFrame.Angles(0, -4.2747, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5917) * 49, 20, math.sin(4.5917) * 49)) * CFrame.Angles(0, -4.5917, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9087) * 58, 2, math.sin(4.9087) * 58)) * CFrame.Angles(0, -4.9087, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2257) * 67, 5, math.sin(5.2257) * 67)) * CFrame.Angles(0, -5.2257, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5427) * 76, 8, math.sin(5.5427) * 76)) * CFrame.Angles(0, -5.5427, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8597) * 85, 11, math.sin(5.8597) * 85)) * CFrame.Angles(0, -5.8597, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1767) * 94, 14, math.sin(6.1767) * 94)) * CFrame.Angles(0, -6.1767, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2105) * 103, 17, math.sin(0.2105) * 103)) * CFrame.Angles(0, -0.2105, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5275) * 112, 20, math.sin(0.5275) * 112)) * CFrame.Angles(0, -0.5275, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8445) * 40, 2, math.sin(0.8445) * 40)) * CFrame.Angles(0, -0.8445, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1615) * 49, 5, math.sin(1.1615) * 49)) * CFrame.Angles(0, -1.1615, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4785) * 58, 8, math.sin(1.4785) * 58)) * CFrame.Angles(0, -1.4785, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7955) * 67, 11, math.sin(1.7955) * 67)) * CFrame.Angles(0, -1.7955, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1125) * 76, 14, math.sin(2.1125) * 76)) * CFrame.Angles(0, -2.1125, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4295) * 85, 17, math.sin(2.4295) * 85)) * CFrame.Angles(0, -2.4295, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7465) * 94, 20, math.sin(2.7465) * 94)) * CFrame.Angles(0, -2.7465, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0635) * 103, 2, math.sin(3.0635) * 103)) * CFrame.Angles(0, -3.0635, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3805) * 112, 5, math.sin(3.3805) * 112)) * CFrame.Angles(0, -3.3805, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6975) * 40, 8, math.sin(3.6975) * 40)) * CFrame.Angles(0, -3.6975, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0145) * 49, 11, math.sin(4.0145) * 49)) * CFrame.Angles(0, -4.0145, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3315) * 58, 14, math.sin(4.3315) * 58)) * CFrame.Angles(0, -4.3315, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6485) * 67, 17, math.sin(4.6485) * 67)) * CFrame.Angles(0, -4.6485, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9655) * 76, 20, math.sin(4.9655) * 76)) * CFrame.Angles(0, -4.9655, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2825) * 85, 2, math.sin(5.2825) * 85)) * CFrame.Angles(0, -5.2825, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5995) * 94, 5, math.sin(5.5995) * 94)) * CFrame.Angles(0, -5.5995, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9165) * 103, 8, math.sin(5.9165) * 103)) * CFrame.Angles(0, -5.9165, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2335) * 112, 11, math.sin(6.2335) * 112)) * CFrame.Angles(0, -6.2335, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2673) * 40, 14, math.sin(0.2673) * 40)) * CFrame.Angles(0, -0.2673, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5843) * 49, 17, math.sin(0.5843) * 49)) * CFrame.Angles(0, -0.5843, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9013) * 58, 20, math.sin(0.9013) * 58)) * CFrame.Angles(0, -0.9013, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2183) * 67, 2, math.sin(1.2183) * 67)) * CFrame.Angles(0, -1.2183, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5353) * 76, 5, math.sin(1.5353) * 76)) * CFrame.Angles(0, -1.5353, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8523) * 85, 8, math.sin(1.8523) * 85)) * CFrame.Angles(0, -1.8523, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1693) * 94, 11, math.sin(2.1693) * 94)) * CFrame.Angles(0, -2.1693, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4863) * 103, 14, math.sin(2.4863) * 103)) * CFrame.Angles(0, -2.4863, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8033) * 112, 17, math.sin(2.8033) * 112)) * CFrame.Angles(0, -2.8033, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1203) * 40, 20, math.sin(3.1203) * 40)) * CFrame.Angles(0, -3.1203, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4373) * 49, 2, math.sin(3.4373) * 49)) * CFrame.Angles(0, -3.4373, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7543) * 58, 5, math.sin(3.7543) * 58)) * CFrame.Angles(0, -3.7543, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0713) * 67, 8, math.sin(4.0713) * 67)) * CFrame.Angles(0, -4.0713, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3883) * 76, 11, math.sin(4.3883) * 76)) * CFrame.Angles(0, -4.3883, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7053) * 85, 14, math.sin(4.7053) * 85)) * CFrame.Angles(0, -4.7053, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0223) * 94, 17, math.sin(5.0223) * 94)) * CFrame.Angles(0, -5.0223, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3393) * 103, 20, math.sin(5.3393) * 103)) * CFrame.Angles(0, -5.3393, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6563) * 112, 2, math.sin(5.6563) * 112)) * CFrame.Angles(0, -5.6563, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9733) * 40, 5, math.sin(5.9733) * 40)) * CFrame.Angles(0, -5.9733, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0071) * 49, 8, math.sin(0.0071) * 49)) * CFrame.Angles(0, -0.0071, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3241) * 58, 11, math.sin(0.3241) * 58)) * CFrame.Angles(0, -0.3241, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6411) * 67, 14, math.sin(0.6411) * 67)) * CFrame.Angles(0, -0.6411, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9581) * 76, 17, math.sin(0.9581) * 76)) * CFrame.Angles(0, -0.9581, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2751) * 85, 20, math.sin(1.2751) * 85)) * CFrame.Angles(0, -1.2751, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5921) * 94, 2, math.sin(1.5921) * 94)) * CFrame.Angles(0, -1.5921, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9091) * 103, 5, math.sin(1.9091) * 103)) * CFrame.Angles(0, -1.9091, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2261) * 112, 8, math.sin(2.2261) * 112)) * CFrame.Angles(0, -2.2261, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5431) * 40, 11, math.sin(2.5431) * 40)) * CFrame.Angles(0, -2.5431, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8601) * 49, 14, math.sin(2.8601) * 49)) * CFrame.Angles(0, -2.8601, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1771) * 58, 17, math.sin(3.1771) * 58)) * CFrame.Angles(0, -3.1771, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4941) * 67, 20, math.sin(3.4941) * 67)) * CFrame.Angles(0, -3.4941, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8111) * 76, 2, math.sin(3.8111) * 76)) * CFrame.Angles(0, -3.8111, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1281) * 85, 5, math.sin(4.1281) * 85)) * CFrame.Angles(0, -4.1281, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4451) * 94, 8, math.sin(4.4451) * 94)) * CFrame.Angles(0, -4.4451, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7621) * 103, 11, math.sin(4.7621) * 103)) * CFrame.Angles(0, -4.7621, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0791) * 112, 14, math.sin(5.0791) * 112)) * CFrame.Angles(0, -5.0791, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3961) * 40, 17, math.sin(5.3961) * 40)) * CFrame.Angles(0, -5.3961, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7131) * 49, 20, math.sin(5.7131) * 49)) * CFrame.Angles(0, -5.7131, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0301) * 58, 2, math.sin(6.0301) * 58)) * CFrame.Angles(0, -6.0301, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0639) * 67, 5, math.sin(0.0639) * 67)) * CFrame.Angles(0, -0.0639, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3809) * 76, 8, math.sin(0.3809) * 76)) * CFrame.Angles(0, -0.3809, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6979) * 85, 11, math.sin(0.6979) * 85)) * CFrame.Angles(0, -0.6979, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0149) * 94, 14, math.sin(1.0149) * 94)) * CFrame.Angles(0, -1.0149, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3319) * 103, 17, math.sin(1.3319) * 103)) * CFrame.Angles(0, -1.3319, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6489) * 112, 20, math.sin(1.6489) * 112)) * CFrame.Angles(0, -1.6489, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9659) * 40, 2, math.sin(1.9659) * 40)) * CFrame.Angles(0, -1.9659, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2829) * 49, 5, math.sin(2.2829) * 49)) * CFrame.Angles(0, -2.2829, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5999) * 58, 8, math.sin(2.5999) * 58)) * CFrame.Angles(0, -2.5999, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9169) * 67, 11, math.sin(2.9169) * 67)) * CFrame.Angles(0, -2.9169, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2339) * 76, 14, math.sin(3.2339) * 76)) * CFrame.Angles(0, -3.2339, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5509) * 85, 17, math.sin(3.5509) * 85)) * CFrame.Angles(0, -3.5509, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8679) * 94, 20, math.sin(3.8679) * 94)) * CFrame.Angles(0, -3.8679, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1849) * 103, 2, math.sin(4.1849) * 103)) * CFrame.Angles(0, -4.1849, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5019) * 112, 5, math.sin(4.5019) * 112)) * CFrame.Angles(0, -4.5019, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8189) * 40, 8, math.sin(4.8189) * 40)) * CFrame.Angles(0, -4.8189, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1359) * 49, 11, math.sin(5.1359) * 49)) * CFrame.Angles(0, -5.1359, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4529) * 58, 14, math.sin(5.4529) * 58)) * CFrame.Angles(0, -5.4529, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7699) * 67, 17, math.sin(5.7699) * 67)) * CFrame.Angles(0, -5.7699, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0869) * 76, 20, math.sin(6.0869) * 76)) * CFrame.Angles(0, -6.0869, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1207) * 85, 2, math.sin(0.1207) * 85)) * CFrame.Angles(0, -0.1207, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4377) * 94, 5, math.sin(0.4377) * 94)) * CFrame.Angles(0, -0.4377, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7547) * 103, 8, math.sin(0.7547) * 103)) * CFrame.Angles(0, -0.7547, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0717) * 112, 11, math.sin(1.0717) * 112)) * CFrame.Angles(0, -1.0717, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3887) * 40, 14, math.sin(1.3887) * 40)) * CFrame.Angles(0, -1.3887, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7057) * 49, 17, math.sin(1.7057) * 49)) * CFrame.Angles(0, -1.7057, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0227) * 58, 20, math.sin(2.0227) * 58)) * CFrame.Angles(0, -2.0227, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3397) * 67, 2, math.sin(2.3397) * 67)) * CFrame.Angles(0, -2.3397, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6567) * 76, 5, math.sin(2.6567) * 76)) * CFrame.Angles(0, -2.6567, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9737) * 85, 8, math.sin(2.9737) * 85)) * CFrame.Angles(0, -2.9737, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2907) * 94, 11, math.sin(3.2907) * 94)) * CFrame.Angles(0, -3.2907, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6077) * 103, 14, math.sin(3.6077) * 103)) * CFrame.Angles(0, -3.6077, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9247) * 112, 17, math.sin(3.9247) * 112)) * CFrame.Angles(0, -3.9247, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2417) * 40, 20, math.sin(4.2417) * 40)) * CFrame.Angles(0, -4.2417, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5587) * 49, 2, math.sin(4.5587) * 49)) * CFrame.Angles(0, -4.5587, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8757) * 58, 5, math.sin(4.8757) * 58)) * CFrame.Angles(0, -4.8757, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1927) * 67, 8, math.sin(5.1927) * 67)) * CFrame.Angles(0, -5.1927, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5097) * 76, 11, math.sin(5.5097) * 76)) * CFrame.Angles(0, -5.5097, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8267) * 85, 14, math.sin(5.8267) * 85)) * CFrame.Angles(0, -5.8267, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1437) * 94, 17, math.sin(6.1437) * 94)) * CFrame.Angles(0, -6.1437, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1776) * 103, 20, math.sin(0.1776) * 103)) * CFrame.Angles(0, -0.1776, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4946) * 112, 2, math.sin(0.4946) * 112)) * CFrame.Angles(0, -0.4946, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8116) * 40, 5, math.sin(0.8116) * 40)) * CFrame.Angles(0, -0.8116, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1286) * 49, 8, math.sin(1.1286) * 49)) * CFrame.Angles(0, -1.1286, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4456) * 58, 11, math.sin(1.4456) * 58)) * CFrame.Angles(0, -1.4456, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7626) * 67, 14, math.sin(1.7626) * 67)) * CFrame.Angles(0, -1.7626, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0796) * 76, 17, math.sin(2.0796) * 76)) * CFrame.Angles(0, -2.0796, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3966) * 85, 20, math.sin(2.3966) * 85)) * CFrame.Angles(0, -2.3966, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7136) * 94, 2, math.sin(2.7136) * 94)) * CFrame.Angles(0, -2.7136, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0306) * 103, 5, math.sin(3.0306) * 103)) * CFrame.Angles(0, -3.0306, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3476) * 112, 8, math.sin(3.3476) * 112)) * CFrame.Angles(0, -3.3476, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6646) * 40, 11, math.sin(3.6646) * 40)) * CFrame.Angles(0, -3.6646, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9816) * 49, 14, math.sin(3.9816) * 49)) * CFrame.Angles(0, -3.9816, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2986) * 58, 17, math.sin(4.2986) * 58)) * CFrame.Angles(0, -4.2986, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6156) * 67, 20, math.sin(4.6156) * 67)) * CFrame.Angles(0, -4.6156, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9326) * 76, 2, math.sin(4.9326) * 76)) * CFrame.Angles(0, -4.9326, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2496) * 85, 5, math.sin(5.2496) * 85)) * CFrame.Angles(0, -5.2496, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5666) * 94, 8, math.sin(5.5666) * 94)) * CFrame.Angles(0, -5.5666, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8836) * 103, 11, math.sin(5.8836) * 103)) * CFrame.Angles(0, -5.8836, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2006) * 112, 14, math.sin(6.2006) * 112)) * CFrame.Angles(0, -6.2006, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor06)
+-- >>>>>>>>>> 第 06 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 07 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 07 段: 菜鸟 NPC, 自做对话气泡, 近距说话 | 原生 Instance.new / 无外链 / 无第三方库
+-- 菜鸟 NPC: 与玩家角色同高(约 5 studs), 只穿件衣服, 不做巨像
+local function makeBubble(head, name, lines)
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "Talk_" .. name
+    bb.Size = UDim2.fromOffset(280, 84)
+    bb.StudsOffset = Vector3.new(0, 3.2, 0)
+    bb.MaxDistance = 42
+    bb.Enabled = false
+    bb.Parent = head
+    local box = Instance.new("Frame")
+    box.Size = UDim2.fromScale(1, 1)
+    box.BackgroundColor3 = Color3.fromRGB(18, 18, 30)
+    box.BackgroundTransparency = 0.12
+    box.Parent = bb
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 16)
+    bc.Parent = box
+    local bs = Instance.new("UIStroke")
+    bs.Thickness = 2
+    bs.Color = ACCENT
+    bs.Parent = box
+    local pad = Instance.new("UIPadding")
+    pad.PaddingTop = UDim.new(0, 8)
+    pad.PaddingBottom = UDim.new(0, 8)
+    pad.PaddingLeft = UDim.new(0, 12)
+    pad.PaddingRight = UDim.new(0, 12)
+    pad.Parent = box
+    local lab = Instance.new("TextLabel")
+    lab.Size = UDim2.fromScale(1, 1)
+    lab.BackgroundTransparency = 1
+    lab.TextColor3 = Color3.fromRGB(255, 255, 255)
+    lab.TextSize = 15
+    lab.TextWrapped = true
+    lab.Font = Enum.Font.Gotham
+    lab.TextXAlignment = Enum.TextXAlignment.Left
+    lab.Parent = box
+    local idx = 1
+    local shown = 0
+    local function say()
+        if not lines or #lines == 0 then return end
+        lab.Text = name .. ": " .. lines[idx]
+        idx = idx % #lines + 1
+        bb.Enabled = true
+        shown = tick()
+        task.delay(3.4, function()
+            if tick() - shown >= 3.3 then bb.Enabled = false end
         end)
     end
-end)
-win.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        wInput = input
-    end
-end)
-UserInputService.InputChanged:Connect(function(input)
-    if input == wInput and wDrag then
-        local d = input.Position - wStart
-        if math.abs(d.X) > 3 or math.abs(d.Y) > 3 then
-            win.Position = UDim2.new(wPos.X.Scale, wPos.X.Offset + d.X, wPos.Y.Scale, wPos.Y.Offset + d.Y)
-        end
-    end
-end)
--- >>>>>>>>>> 第 3 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 4 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 4 段 / 24
--- 本段: 左边 150x150 正方形预览, 右边文字, 点一下打勾, 再点传送
-local preview = Instance.new("Frame")
-preview.Name = "Preview"
-preview.Size = UDim2.fromOffset(150, 150)
-preview.Position = UDim2.new(0, 18, 0, 52)
-preview.BackgroundColor3 = Color3.fromRGB(38, 44, 68)
-preview.BorderSizePixel = 0
-preview.Parent = win
-
-local pvCorner = Instance.new("UICorner")
-pvCorner.CornerRadius = UDim.new(0.06, 0)
-pvCorner.Parent = preview
-
-local pvStroke = Instance.new("UIStroke")
-pvStroke.Thickness = 2
-pvStroke.Color = GOLD
-pvStroke.Transparency = 0.4
-pvStroke.Parent = preview
-
-local pvIcon = Instance.new("TextLabel")
-pvIcon.Size = UDim2.new(1, 0, 1, 0)
-pvIcon.BackgroundTransparency = 1
-pvIcon.Text = "S\nO\nN\nI\nC"
-pvIcon.TextColor3 = GOLD
-pvIcon.TextSize = 18
-pvIcon.Font = Enum.Font.GothamBold
-pvIcon.Parent = preview
-
-local rightText = Instance.new("TextLabel")
-rightText.Name = "Desc"
-rightText.Size = UDim2.new(1, -190, 0, 150)
-rightText.Position = UDim2.new(0, 180, 0, 52)
-rightText.BackgroundTransparency = 1
-rightText.Text = "天空神殿 / 诡异祭坛 / 森林秘境\n三地连通\n先打勾, 再点传送"
-rightText.TextColor3 = WHITE
-rightText.TextSize = 13
-rightText.Font = Enum.Font.Gotham
-rightText.TextWrapped = true
-rightText.TextXAlignment = Enum.TextXAlignment.Left
-rightText.TextYAlignment = Enum.TextYAlignment.Top
-rightText.Parent = win
-
-local checkBtn = Instance.new("TextButton")
-checkBtn.Name = "Check"
-checkBtn.Size = UDim2.new(1, -36, 0, 40)
-checkBtn.Position = UDim2.new(0, 18, 0, 218)
-checkBtn.BackgroundColor3 = Color3.fromRGB(42, 46, 64)
-checkBtn.Text = "[ ] 点我打勾"
-checkBtn.TextColor3 = WHITE
-checkBtn.TextSize = 14
-checkBtn.Font = Enum.Font.GothamBold
-checkBtn.Parent = win
-
-local ckCorner = Instance.new("UICorner")
-ckCorner.CornerRadius = UDim.new(0.16, 0)
-ckCorner.Parent = checkBtn
-
-local goBtn = Instance.new("TextButton")
-goBtn.Name = "Go"
-goBtn.Size = UDim2.new(1, -36, 0, 46)
-goBtn.Position = UDim2.new(0, 18, 0, 268)
-goBtn.BackgroundColor3 = Color3.fromRGB(50, 120, 190)
-goBtn.Text = "传 送"
-goBtn.TextColor3 = WHITE
-goBtn.TextSize = 16
-goBtn.Font = Enum.Font.GothamBold
-goBtn.Parent = win
-
-local goCorner = Instance.new("UICorner")
-goCorner.CornerRadius = UDim.new(0.16, 0)
-goCorner.Parent = goBtn
-
-local rowState = Instance.new("TextLabel")
-rowState.Name = "State"
-rowState.Size = UDim2.new(1, -36, 0, 24)
-rowState.Position = UDim2.new(0, 18, 0, 322)
-rowState.BackgroundTransparency = 1
-rowState.Text = "状态: 待命"
-rowState.TextColor3 = MINT
-rowState.TextSize = 12
-rowState.Font = Enum.Font.Gotham
-rowState.Parent = win
--- >>>>>>>>>> 第 4 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 5 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 5 段 / 24
--- 本段: 三键逻辑, 打勾/传送前置校验, refreshUI, 就地绑定(不依赖后面段)
-local function setPreviewTint()
-    local p = PLACES[DEST]
-    if not p then return end
-    pvStroke.Color = p.tint
-    pvIcon.TextColor3 = p.tint
-    rightText.Text = p.name .. "\n三地连通\n先打勾, 再点传送"
+    return say
 end
 
-UI.refresh = function()
-    setPreviewTint()
-    if UI.win then
-        if enlarged then
-            UI.win.Size = UDim2.fromOffset(540, 540)
-        else
-            UI.win.Size = UDim2.fromOffset(440, 440)
-        end
+local function spawnNoob(F, name, pos, outfit, lines, hood)
+    local M = Instance.new("Model")
+    M.Name = name
+    local root = place(M, { Size = Vector3.new(1.6, 1.8, 0.9), CFrame = CFrame.new(pos + Vector3.new(0, 2.4, 0)), Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(226, 214, 198) })
+    local headPart = place(M, { Shape = Enum.PartType.Ball, Size = Vector3.new(1.15, 1.15, 1.15), CFrame = CFrame.new(pos + Vector3.new(0, 3.9, 0)), Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(240, 214, 186) })
+    -- 一件衣服: 略大于躯干的薄外套
+    place(M, { Size = Vector3.new(1.75, 1.55, 1.02), CFrame = CFrame.new(pos + Vector3.new(0, 2.45, 0)), Material = Enum.Material.SmoothPlastic, Color = outfit, Transparency = 0.06 })
+    place(M, { Size = Vector3.new(1.8, 0.22, 1.05), CFrame = CFrame.new(pos + Vector3.new(0, 1.72, 0)), Material = Enum.Material.Metal, Color = GOLD })
+    for s = -1, 1, 2 do
+        place(M, { Size = Vector3.new(0.42, 1.6, 0.5), CFrame = CFrame.new(pos + Vector3.new(s * 1.08, 2.4, 0)), Material = Enum.Material.SmoothPlastic, Color = outfit })
+        place(M, { Size = Vector3.new(0.55, 1.7, 0.62), CFrame = CFrame.new(pos + Vector3.new(s * 0.42, 0.85, 0)), Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(58, 60, 78) })
+        place(M, { Size = Vector3.new(0.62, 0.28, 0.9), CFrame = CFrame.new(pos + Vector3.new(s * 0.42, 0.14, 0.1)), Material = Enum.Material.SmoothPlastic, Color = Color3.fromRGB(32, 34, 46) })
     end
-end
-
-local function tap(btn, fn)
-    -- 三连信号可能同时触发, 每个按钮独立去重, 否则打勾会被连翻两次等于没点
-    local last = 0
-    local function guarded()
-        local now = tick()
-        if now - last < 0.35 then return end
-        last = now
-        fn()
-    end
-    pcall(function() btn.MouseButton1Click:Connect(guarded) end)
-    pcall(function() btn.TouchTap:Connect(guarded) end)
-    pcall(function() btn.Activated:Connect(guarded) end)
-end
-
-tap(btnMin, function()
-    UI.close()
-end)
-tap(btnMax, function()
-    enlarged = not enlarged
-    UI.refresh()
-end)
-tap(btnDel, function()
-    if gui then gui:Destroy() end
-end)
-
-tap(checkBtn, function()
-    checked = not checked
-    if checked then
-        checkBtn.Text = "[v] 已打勾"
-        checkBtn.BackgroundColor3 = Color3.fromRGB(40, 120, 80)
-        rowState.Text = "状态: 已确认, 可传送"
+    if hood then
+        place(M, { Size = Vector3.new(1.35, 0.55, 1.3), CFrame = CFrame.new(pos + Vector3.new(0, 4.35, 0)), Material = Enum.Material.SmoothPlastic, Color = outfit })
+        place(M, { Size = Vector3.new(0.85, 0.16, 0.12), CFrame = CFrame.new(pos + Vector3.new(0, 3.95, 0.56)), Material = Enum.Material.Neon, Color = CYAN })
     else
-        checkBtn.Text = "[ ] 点我打勾"
-        checkBtn.BackgroundColor3 = Color3.fromRGB(42, 46, 64)
-        rowState.Text = "状态: 待命"
+        place(M, { Size = Vector3.new(1.25, 0.3, 1.25), CFrame = CFrame.new(pos + Vector3.new(0, 4.42, 0)), Material = Enum.Material.SmoothPlastic, Color = outfit })
     end
-end)
-
-tap(goBtn, function()
-    if not checked then
-        rowState.Text = "状态: 先点上面打勾"
-        return
-    end
-    if busy then
-        rowState.Text = "状态: 正在传送中"
-        return
-    end
-    if UI.travel then
-        rowState.Text = "状态: 出发 -> " .. PLACES[DEST].name
-        pcall(UI.travel, DEST)
-    else
-        rowState.Text = "状态: 场景还在载入, 稍等再点"
-    end
-end)
-
-local homeBtn = Instance.new("TextButton")
-homeBtn.Name = "Home"
-homeBtn.Size = UDim2.new(1, -36, 0, 30)
-homeBtn.Position = UDim2.new(0, 18, 0, 352)
-homeBtn.BackgroundColor3 = Color3.fromRGB(60, 64, 88)
-homeBtn.Text = "收起 / 回原位"
-homeBtn.TextColor3 = WHITE
-homeBtn.TextSize = 12
-homeBtn.Font = Enum.Font.Gotham
-homeBtn.Parent = win
-
-local hbCorner = Instance.new("UICorner")
-hbCorner.CornerRadius = UDim.new(0.2, 0)
-hbCorner.Parent = homeBtn
-
-tap(homeBtn, function()
-    if UI.returnHome then pcall(UI.returnHome) end
-end)
-
-UI.refresh()
--- >>>>>>>>>> 第 5 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 6 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 6 段 / 24
--- 本段: 地图面板, 三地节点, 连线, 点哪传哪
-local mapFrame = Instance.new("Frame")
-mapFrame.Name = "Map"
-mapFrame.Size = UDim2.new(1, -36, 0, 0)
-mapFrame.Position = UDim2.new(0, 18, 0, 382)
-mapFrame.BackgroundTransparency = 1
-mapFrame.Parent = win
-
-local mapBar = Instance.new("TextLabel")
-mapBar.Size = UDim2.new(1, 0, 0, 20)
-mapBar.Position = UDim2.new(0, 0, 0, 0)
-mapBar.BackgroundTransparency = 1
-mapBar.Text = "地图: 点节点选目的地"
-mapBar.TextColor3 = GOLD
-mapBar.TextSize = 11
-mapBar.Font = Enum.Font.Gotham
-mapBar.Parent = mapFrame
-
-local NODES = {
-    { key = "temple", x = 0.12, txt = "神殿", col = GOLD },
-    { key = "cave", x = 0.42, txt = "祭坛", col = CYAN },
-    { key = "forest", x = 0.72, txt = "森林", col = MINT },
-}
-
-for i = 1, 2 do
-    local ln = Instance.new("Frame")
-    ln.Size = UDim2.new(0.3, 0, 0, 2)
-    ln.Position = UDim2.new(NODES[i].x + 0.08, 0, 0, 42)
-    ln.BackgroundColor3 = Color3.fromRGB(120, 130, 160)
-    ln.BorderSizePixel = 0
-    ln.Parent = mapFrame
+    M.PrimaryPart = root
+    M.Parent = F
+    local say = makeBubble(headPart, name, lines)
+    table.insert(npcList, { model = M, root = root, say = say, last = 0 })
+    return M
 end
 
-local nodeBtns = {}
-for _, n in ipairs(NODES) do
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(72, 30)
-    b.Position = UDim2.new(n.x, 0, 0, 28)
-    b.BackgroundColor3 = Color3.fromRGB(40, 46, 66)
-    b.Text = n.txt
-    b.TextColor3 = n.col
-    b.TextSize = 12
-    b.Font = Enum.Font.GothamBold
-    b.Parent = mapFrame
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0.2, 0)
-    c.Parent = b
-    nodeBtns[n.key] = b
-    local key = n.key
-    local function pick()
-        DEST = key
-        UI.refresh()
-        rowState.Text = "状态: 目的地 -> " .. PLACES[key].name
-        for k, nb in pairs(nodeBtns) do
-            nb.BackgroundColor3 = (k == key) and Color3.fromRGB(70, 90, 130) or Color3.fromRGB(40, 46, 66)
+spawnNoob(F, "守殿大将", CENTER + Vector3.new(-16, 8, 18), Color3.fromRGB(72, 92, 148), { "大人且慢 殿中玻璃可俯视下界", "王座已擦净 请落座", "三军听令 不得惊扰" }, false)
+spawnNoob(F, "守殿大将", CENTER + Vector3.new(16, 8, 18), Color3.fromRGB(72, 92, 148), { "长兵在此 无人敢越", "风自下来 云不遮眼" }, false)
+spawnNoob(F, "侍女", CENTER + Vector3.new(-9, 8, 2), Color3.fromRGB(214, 168, 196), { "茶还温着 大人", "台阶慢些 莫踩裙角" }, false)
+spawnNoob(F, "侍女", CENTER + Vector3.new(9, 8, 2), Color3.fromRGB(214, 168, 196), { "帘子刚换了新的", "要添一盏灯吗" }, false)
+spawnNoob(F, "侍女", CENTER + Vector3.new(0, 8, 30), Color3.fromRGB(198, 178, 214), { "欢迎回殿" }, false)
+
+-- 近距说话: 缓存列表, 0.3 秒查一次, 不每帧遍历全场景
+task.spawn(function()
+    while gui and gui.Parent do
+        if inside and #npcList > 0 then
+            local hrp = getHRP()
+            if hrp then
+                for _, n in ipairs(npcList) do
+                    if n.root and n.root.Parent then
+                        local d = (n.root.Position - hrp.Position).Magnitude
+                        if d < 16 and tick() - n.last > 4.2 then
+                            n.last = tick()
+                            pcall(n.say)
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.3)
+    end
+end)
+local function decor07(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0356) * 103, 2, math.sin(1.0356) * 103)) * CFrame.Angles(0, -1.0356, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3526) * 112, 5, math.sin(1.3526) * 112)) * CFrame.Angles(0, -1.3526, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6696) * 40, 8, math.sin(1.6696) * 40)) * CFrame.Angles(0, -1.6696, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9866) * 49, 11, math.sin(1.9866) * 49)) * CFrame.Angles(0, -1.9866, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3036) * 58, 14, math.sin(2.3036) * 58)) * CFrame.Angles(0, -2.3036, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6206) * 67, 17, math.sin(2.6206) * 67)) * CFrame.Angles(0, -2.6206, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9376) * 76, 20, math.sin(2.9376) * 76)) * CFrame.Angles(0, -2.9376, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2546) * 85, 2, math.sin(3.2546) * 85)) * CFrame.Angles(0, -3.2546, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5716) * 94, 5, math.sin(3.5716) * 94)) * CFrame.Angles(0, -3.5716, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8886) * 103, 8, math.sin(3.8886) * 103)) * CFrame.Angles(0, -3.8886, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2056) * 112, 11, math.sin(4.2056) * 112)) * CFrame.Angles(0, -4.2056, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5226) * 40, 14, math.sin(4.5226) * 40)) * CFrame.Angles(0, -4.5226, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8396) * 49, 17, math.sin(4.8396) * 49)) * CFrame.Angles(0, -4.8396, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1566) * 58, 20, math.sin(5.1566) * 58)) * CFrame.Angles(0, -5.1566, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4736) * 67, 2, math.sin(5.4736) * 67)) * CFrame.Angles(0, -5.4736, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7906) * 76, 5, math.sin(5.7906) * 76)) * CFrame.Angles(0, -5.7906, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1076) * 85, 8, math.sin(6.1076) * 85)) * CFrame.Angles(0, -6.1076, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1414) * 94, 11, math.sin(0.1414) * 94)) * CFrame.Angles(0, -0.1414, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4584) * 103, 14, math.sin(0.4584) * 103)) * CFrame.Angles(0, -0.4584, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7754) * 112, 17, math.sin(0.7754) * 112)) * CFrame.Angles(0, -0.7754, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0924) * 40, 20, math.sin(1.0924) * 40)) * CFrame.Angles(0, -1.0924, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4094) * 49, 2, math.sin(1.4094) * 49)) * CFrame.Angles(0, -1.4094, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7264) * 58, 5, math.sin(1.7264) * 58)) * CFrame.Angles(0, -1.7264, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0434) * 67, 8, math.sin(2.0434) * 67)) * CFrame.Angles(0, -2.0434, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3604) * 76, 11, math.sin(2.3604) * 76)) * CFrame.Angles(0, -2.3604, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6774) * 85, 14, math.sin(2.6774) * 85)) * CFrame.Angles(0, -2.6774, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9944) * 94, 17, math.sin(2.9944) * 94)) * CFrame.Angles(0, -2.9944, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3114) * 103, 20, math.sin(3.3114) * 103)) * CFrame.Angles(0, -3.3114, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6284) * 112, 2, math.sin(3.6284) * 112)) * CFrame.Angles(0, -3.6284, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9454) * 40, 5, math.sin(3.9454) * 40)) * CFrame.Angles(0, -3.9454, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2624) * 49, 8, math.sin(4.2624) * 49)) * CFrame.Angles(0, -4.2624, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5794) * 58, 11, math.sin(4.5794) * 58)) * CFrame.Angles(0, -4.5794, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8964) * 67, 14, math.sin(4.8964) * 67)) * CFrame.Angles(0, -4.8964, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2134) * 76, 17, math.sin(5.2134) * 76)) * CFrame.Angles(0, -5.2134, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5304) * 85, 20, math.sin(5.5304) * 85)) * CFrame.Angles(0, -5.5304, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8474) * 94, 2, math.sin(5.8474) * 94)) * CFrame.Angles(0, -5.8474, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1644) * 103, 5, math.sin(6.1644) * 103)) * CFrame.Angles(0, -6.1644, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1982) * 112, 8, math.sin(0.1982) * 112)) * CFrame.Angles(0, -0.1982, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5152) * 40, 11, math.sin(0.5152) * 40)) * CFrame.Angles(0, -0.5152, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8322) * 49, 14, math.sin(0.8322) * 49)) * CFrame.Angles(0, -0.8322, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1492) * 58, 17, math.sin(1.1492) * 58)) * CFrame.Angles(0, -1.1492, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4662) * 67, 20, math.sin(1.4662) * 67)) * CFrame.Angles(0, -1.4662, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7832) * 76, 2, math.sin(1.7832) * 76)) * CFrame.Angles(0, -1.7832, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1002) * 85, 5, math.sin(2.1002) * 85)) * CFrame.Angles(0, -2.1002, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4172) * 94, 8, math.sin(2.4172) * 94)) * CFrame.Angles(0, -2.4172, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7342) * 103, 11, math.sin(2.7342) * 103)) * CFrame.Angles(0, -2.7342, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0512) * 112, 14, math.sin(3.0512) * 112)) * CFrame.Angles(0, -3.0512, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3682) * 40, 17, math.sin(3.3682) * 40)) * CFrame.Angles(0, -3.3682, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6852) * 49, 20, math.sin(3.6852) * 49)) * CFrame.Angles(0, -3.6852, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0022) * 58, 2, math.sin(4.0022) * 58)) * CFrame.Angles(0, -4.0022, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3192) * 67, 5, math.sin(4.3192) * 67)) * CFrame.Angles(0, -4.3192, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6362) * 76, 8, math.sin(4.6362) * 76)) * CFrame.Angles(0, -4.6362, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9532) * 85, 11, math.sin(4.9532) * 85)) * CFrame.Angles(0, -4.9532, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2702) * 94, 14, math.sin(5.2702) * 94)) * CFrame.Angles(0, -5.2702, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5872) * 103, 17, math.sin(5.5872) * 103)) * CFrame.Angles(0, -5.5872, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9042) * 112, 20, math.sin(5.9042) * 112)) * CFrame.Angles(0, -5.9042, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2212) * 40, 2, math.sin(6.2212) * 40)) * CFrame.Angles(0, -6.2212, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.255) * 49, 5, math.sin(0.255) * 49)) * CFrame.Angles(0, -0.255, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.572) * 58, 8, math.sin(0.572) * 58)) * CFrame.Angles(0, -0.572, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.889) * 67, 11, math.sin(0.889) * 67)) * CFrame.Angles(0, -0.889, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.206) * 76, 14, math.sin(1.206) * 76)) * CFrame.Angles(0, -1.206, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.523) * 85, 17, math.sin(1.523) * 85)) * CFrame.Angles(0, -1.523, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.84) * 94, 20, math.sin(1.84) * 94)) * CFrame.Angles(0, -1.84, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.157) * 103, 2, math.sin(2.157) * 103)) * CFrame.Angles(0, -2.157, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.474) * 112, 5, math.sin(2.474) * 112)) * CFrame.Angles(0, -2.474, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.791) * 40, 8, math.sin(2.791) * 40)) * CFrame.Angles(0, -2.791, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.108) * 49, 11, math.sin(3.108) * 49)) * CFrame.Angles(0, -3.108, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.425) * 58, 14, math.sin(3.425) * 58)) * CFrame.Angles(0, -3.425, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.742) * 67, 17, math.sin(3.742) * 67)) * CFrame.Angles(0, -3.742, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.059) * 76, 20, math.sin(4.059) * 76)) * CFrame.Angles(0, -4.059, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.376) * 85, 2, math.sin(4.376) * 85)) * CFrame.Angles(0, -4.376, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.693) * 94, 5, math.sin(4.693) * 94)) * CFrame.Angles(0, -4.693, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.01) * 103, 8, math.sin(5.01) * 103)) * CFrame.Angles(0, -5.01, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.327) * 112, 11, math.sin(5.327) * 112)) * CFrame.Angles(0, -5.327, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.644) * 40, 14, math.sin(5.644) * 40)) * CFrame.Angles(0, -5.644, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.961) * 49, 17, math.sin(5.961) * 49)) * CFrame.Angles(0, -5.961, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.278) * 58, 20, math.sin(6.278) * 58)) * CFrame.Angles(0, -6.278, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3118) * 67, 2, math.sin(0.3118) * 67)) * CFrame.Angles(0, -0.3118, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6288) * 76, 5, math.sin(0.6288) * 76)) * CFrame.Angles(0, -0.6288, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9458) * 85, 8, math.sin(0.9458) * 85)) * CFrame.Angles(0, -0.9458, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2628) * 94, 11, math.sin(1.2628) * 94)) * CFrame.Angles(0, -1.2628, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5798) * 103, 14, math.sin(1.5798) * 103)) * CFrame.Angles(0, -1.5798, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8968) * 112, 17, math.sin(1.8968) * 112)) * CFrame.Angles(0, -1.8968, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2138) * 40, 20, math.sin(2.2138) * 40)) * CFrame.Angles(0, -2.2138, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5308) * 49, 2, math.sin(2.5308) * 49)) * CFrame.Angles(0, -2.5308, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8478) * 58, 5, math.sin(2.8478) * 58)) * CFrame.Angles(0, -2.8478, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1648) * 67, 8, math.sin(3.1648) * 67)) * CFrame.Angles(0, -3.1648, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4818) * 76, 11, math.sin(3.4818) * 76)) * CFrame.Angles(0, -3.4818, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7988) * 85, 14, math.sin(3.7988) * 85)) * CFrame.Angles(0, -3.7988, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor07)
+-- >>>>>>>>>> 第 07 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 08 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 08 段: 座位与近距交互 | 原生 Instance.new / 无外链 / 无第三方库
+-- 交互: 座位 / 近距门 / 可拨弄物件, 全部双保险触发
+local seat = Instance.new("Seat")
+seat.Name = "ThroneSeat"
+seat.Anchored = true
+seat.Size = Vector3.new(14, 2, 12)
+seat.CFrame = CFrame.new(CENTER + Vector3.new(0, 16, -24))
+seat.Material = Enum.Material.Marble
+seat.Color = MARBLE2
+seat.Parent = F
+seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+    if seat.Occupant then
+        for _, n in ipairs(npcList) do
+            if n.model.Name == "守殿大将" then pcall(n.say) end
         end
     end
-    tap(b, pick)
+end)
+local function decor08(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8763) * 112, 20, math.sin(3.8763) * 112)) * CFrame.Angles(0, -3.8763, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1933) * 40, 2, math.sin(4.1933) * 40)) * CFrame.Angles(0, -4.1933, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5103) * 49, 5, math.sin(4.5103) * 49)) * CFrame.Angles(0, -4.5103, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8273) * 58, 8, math.sin(4.8273) * 58)) * CFrame.Angles(0, -4.8273, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1443) * 67, 11, math.sin(5.1443) * 67)) * CFrame.Angles(0, -5.1443, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4613) * 76, 14, math.sin(5.4613) * 76)) * CFrame.Angles(0, -5.4613, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7783) * 85, 17, math.sin(5.7783) * 85)) * CFrame.Angles(0, -5.7783, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0953) * 94, 20, math.sin(6.0953) * 94)) * CFrame.Angles(0, -6.0953, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1291) * 103, 2, math.sin(0.1291) * 103)) * CFrame.Angles(0, -0.1291, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4461) * 112, 5, math.sin(0.4461) * 112)) * CFrame.Angles(0, -0.4461, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7631) * 40, 8, math.sin(0.7631) * 40)) * CFrame.Angles(0, -0.7631, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0801) * 49, 11, math.sin(1.0801) * 49)) * CFrame.Angles(0, -1.0801, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3971) * 58, 14, math.sin(1.3971) * 58)) * CFrame.Angles(0, -1.3971, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7141) * 67, 17, math.sin(1.7141) * 67)) * CFrame.Angles(0, -1.7141, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0311) * 76, 20, math.sin(2.0311) * 76)) * CFrame.Angles(0, -2.0311, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3481) * 85, 2, math.sin(2.3481) * 85)) * CFrame.Angles(0, -2.3481, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6651) * 94, 5, math.sin(2.6651) * 94)) * CFrame.Angles(0, -2.6651, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9821) * 103, 8, math.sin(2.9821) * 103)) * CFrame.Angles(0, -2.9821, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2991) * 112, 11, math.sin(3.2991) * 112)) * CFrame.Angles(0, -3.2991, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6161) * 40, 14, math.sin(3.6161) * 40)) * CFrame.Angles(0, -3.6161, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9331) * 49, 17, math.sin(3.9331) * 49)) * CFrame.Angles(0, -3.9331, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2501) * 58, 20, math.sin(4.2501) * 58)) * CFrame.Angles(0, -4.2501, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5671) * 67, 2, math.sin(4.5671) * 67)) * CFrame.Angles(0, -4.5671, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8841) * 76, 5, math.sin(4.8841) * 76)) * CFrame.Angles(0, -4.8841, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2011) * 85, 8, math.sin(5.2011) * 85)) * CFrame.Angles(0, -5.2011, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5181) * 94, 11, math.sin(5.5181) * 94)) * CFrame.Angles(0, -5.5181, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8351) * 103, 14, math.sin(5.8351) * 103)) * CFrame.Angles(0, -5.8351, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1521) * 112, 17, math.sin(6.1521) * 112)) * CFrame.Angles(0, -6.1521, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.186) * 40, 20, math.sin(0.186) * 40)) * CFrame.Angles(0, -0.186, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.503) * 49, 2, math.sin(0.503) * 49)) * CFrame.Angles(0, -0.503, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.82) * 58, 5, math.sin(0.82) * 58)) * CFrame.Angles(0, -0.82, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.137) * 67, 8, math.sin(1.137) * 67)) * CFrame.Angles(0, -1.137, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.454) * 76, 11, math.sin(1.454) * 76)) * CFrame.Angles(0, -1.454, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.771) * 85, 14, math.sin(1.771) * 85)) * CFrame.Angles(0, -1.771, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.088) * 94, 17, math.sin(2.088) * 94)) * CFrame.Angles(0, -2.088, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.405) * 103, 20, math.sin(2.405) * 103)) * CFrame.Angles(0, -2.405, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.722) * 112, 2, math.sin(2.722) * 112)) * CFrame.Angles(0, -2.722, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.039) * 40, 5, math.sin(3.039) * 40)) * CFrame.Angles(0, -3.039, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.356) * 49, 8, math.sin(3.356) * 49)) * CFrame.Angles(0, -3.356, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.673) * 58, 11, math.sin(3.673) * 58)) * CFrame.Angles(0, -3.673, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.99) * 67, 14, math.sin(3.99) * 67)) * CFrame.Angles(0, -3.99, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.307) * 76, 17, math.sin(4.307) * 76)) * CFrame.Angles(0, -4.307, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.624) * 85, 20, math.sin(4.624) * 85)) * CFrame.Angles(0, -4.624, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.941) * 94, 2, math.sin(4.941) * 94)) * CFrame.Angles(0, -4.941, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.258) * 103, 5, math.sin(5.258) * 103)) * CFrame.Angles(0, -5.258, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.575) * 112, 8, math.sin(5.575) * 112)) * CFrame.Angles(0, -5.575, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.892) * 40, 11, math.sin(5.892) * 40)) * CFrame.Angles(0, -5.892, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.209) * 49, 14, math.sin(6.209) * 49)) * CFrame.Angles(0, -6.209, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2428) * 58, 17, math.sin(0.2428) * 58)) * CFrame.Angles(0, -0.2428, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5598) * 67, 20, math.sin(0.5598) * 67)) * CFrame.Angles(0, -0.5598, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8768) * 76, 2, math.sin(0.8768) * 76)) * CFrame.Angles(0, -0.8768, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1938) * 85, 5, math.sin(1.1938) * 85)) * CFrame.Angles(0, -1.1938, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5108) * 94, 8, math.sin(1.5108) * 94)) * CFrame.Angles(0, -1.5108, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8278) * 103, 11, math.sin(1.8278) * 103)) * CFrame.Angles(0, -1.8278, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1448) * 112, 14, math.sin(2.1448) * 112)) * CFrame.Angles(0, -2.1448, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4618) * 40, 17, math.sin(2.4618) * 40)) * CFrame.Angles(0, -2.4618, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7788) * 49, 20, math.sin(2.7788) * 49)) * CFrame.Angles(0, -2.7788, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0958) * 58, 2, math.sin(3.0958) * 58)) * CFrame.Angles(0, -3.0958, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4128) * 67, 5, math.sin(3.4128) * 67)) * CFrame.Angles(0, -3.4128, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7298) * 76, 8, math.sin(3.7298) * 76)) * CFrame.Angles(0, -3.7298, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0468) * 85, 11, math.sin(4.0468) * 85)) * CFrame.Angles(0, -4.0468, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3638) * 94, 14, math.sin(4.3638) * 94)) * CFrame.Angles(0, -4.3638, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6808) * 103, 17, math.sin(4.6808) * 103)) * CFrame.Angles(0, -4.6808, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9978) * 112, 20, math.sin(4.9978) * 112)) * CFrame.Angles(0, -4.9978, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3148) * 40, 2, math.sin(5.3148) * 40)) * CFrame.Angles(0, -5.3148, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6318) * 49, 5, math.sin(5.6318) * 49)) * CFrame.Angles(0, -5.6318, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9488) * 58, 8, math.sin(5.9488) * 58)) * CFrame.Angles(0, -5.9488, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2658) * 67, 11, math.sin(6.2658) * 67)) * CFrame.Angles(0, -6.2658, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2996) * 76, 14, math.sin(0.2996) * 76)) * CFrame.Angles(0, -0.2996, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6166) * 85, 17, math.sin(0.6166) * 85)) * CFrame.Angles(0, -0.6166, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9336) * 94, 20, math.sin(0.9336) * 94)) * CFrame.Angles(0, -0.9336, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2506) * 103, 2, math.sin(1.2506) * 103)) * CFrame.Angles(0, -1.2506, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5676) * 112, 5, math.sin(1.5676) * 112)) * CFrame.Angles(0, -1.5676, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8846) * 40, 8, math.sin(1.8846) * 40)) * CFrame.Angles(0, -1.8846, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2016) * 49, 11, math.sin(2.2016) * 49)) * CFrame.Angles(0, -2.2016, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5186) * 58, 14, math.sin(2.5186) * 58)) * CFrame.Angles(0, -2.5186, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8356) * 67, 17, math.sin(2.8356) * 67)) * CFrame.Angles(0, -2.8356, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1526) * 76, 20, math.sin(3.1526) * 76)) * CFrame.Angles(0, -3.1526, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4696) * 85, 2, math.sin(3.4696) * 85)) * CFrame.Angles(0, -3.4696, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7866) * 94, 5, math.sin(3.7866) * 94)) * CFrame.Angles(0, -3.7866, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1036) * 103, 8, math.sin(4.1036) * 103)) * CFrame.Angles(0, -4.1036, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4206) * 112, 11, math.sin(4.4206) * 112)) * CFrame.Angles(0, -4.4206, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7376) * 40, 14, math.sin(4.7376) * 40)) * CFrame.Angles(0, -4.7376, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0546) * 49, 17, math.sin(5.0546) * 49)) * CFrame.Angles(0, -5.0546, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3716) * 58, 20, math.sin(5.3716) * 58)) * CFrame.Angles(0, -5.3716, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6886) * 67, 2, math.sin(5.6886) * 67)) * CFrame.Angles(0, -5.6886, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0056) * 76, 5, math.sin(6.0056) * 76)) * CFrame.Angles(0, -6.0056, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0394) * 85, 8, math.sin(0.0394) * 85)) * CFrame.Angles(0, -0.0394, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3564) * 94, 11, math.sin(0.3564) * 94)) * CFrame.Angles(0, -0.3564, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6734) * 103, 14, math.sin(0.6734) * 103)) * CFrame.Angles(0, -0.6734, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9904) * 112, 17, math.sin(0.9904) * 112)) * CFrame.Angles(0, -0.9904, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3074) * 40, 20, math.sin(1.3074) * 40)) * CFrame.Angles(0, -1.3074, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6244) * 49, 2, math.sin(1.6244) * 49)) * CFrame.Angles(0, -1.6244, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9414) * 58, 5, math.sin(1.9414) * 58)) * CFrame.Angles(0, -1.9414, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2584) * 67, 8, math.sin(2.2584) * 67)) * CFrame.Angles(0, -2.2584, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5754) * 76, 11, math.sin(2.5754) * 76)) * CFrame.Angles(0, -2.5754, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8924) * 85, 14, math.sin(2.8924) * 85)) * CFrame.Angles(0, -2.8924, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2094) * 94, 17, math.sin(3.2094) * 94)) * CFrame.Angles(0, -3.2094, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5264) * 103, 20, math.sin(3.5264) * 103)) * CFrame.Angles(0, -3.5264, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8434) * 112, 2, math.sin(3.8434) * 112)) * CFrame.Angles(0, -3.8434, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1604) * 40, 5, math.sin(4.1604) * 40)) * CFrame.Angles(0, -4.1604, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4774) * 49, 8, math.sin(4.4774) * 49)) * CFrame.Angles(0, -4.4774, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7944) * 58, 11, math.sin(4.7944) * 58)) * CFrame.Angles(0, -4.7944, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1114) * 67, 14, math.sin(5.1114) * 67)) * CFrame.Angles(0, -5.1114, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4284) * 76, 17, math.sin(5.4284) * 76)) * CFrame.Angles(0, -5.4284, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7454) * 85, 20, math.sin(5.7454) * 85)) * CFrame.Angles(0, -5.7454, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0624) * 94, 2, math.sin(6.0624) * 94)) * CFrame.Angles(0, -6.0624, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0962) * 103, 5, math.sin(0.0962) * 103)) * CFrame.Angles(0, -0.0962, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4132) * 112, 8, math.sin(0.4132) * 112)) * CFrame.Angles(0, -0.4132, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7302) * 40, 11, math.sin(0.7302) * 40)) * CFrame.Angles(0, -0.7302, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0472) * 49, 14, math.sin(1.0472) * 49)) * CFrame.Angles(0, -1.0472, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3642) * 58, 17, math.sin(1.3642) * 58)) * CFrame.Angles(0, -1.3642, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6812) * 67, 20, math.sin(1.6812) * 67)) * CFrame.Angles(0, -1.6812, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9982) * 76, 2, math.sin(1.9982) * 76)) * CFrame.Angles(0, -1.9982, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3152) * 85, 5, math.sin(2.3152) * 85)) * CFrame.Angles(0, -2.3152, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6322) * 94, 8, math.sin(2.6322) * 94)) * CFrame.Angles(0, -2.6322, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9492) * 103, 11, math.sin(2.9492) * 103)) * CFrame.Angles(0, -2.9492, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2662) * 112, 14, math.sin(3.2662) * 112)) * CFrame.Angles(0, -3.2662, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5832) * 40, 17, math.sin(3.5832) * 40)) * CFrame.Angles(0, -3.5832, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9002) * 49, 20, math.sin(3.9002) * 49)) * CFrame.Angles(0, -3.9002, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2172) * 58, 2, math.sin(4.2172) * 58)) * CFrame.Angles(0, -4.2172, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5342) * 67, 5, math.sin(4.5342) * 67)) * CFrame.Angles(0, -4.5342, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8512) * 76, 8, math.sin(4.8512) * 76)) * CFrame.Angles(0, -4.8512, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1682) * 85, 11, math.sin(5.1682) * 85)) * CFrame.Angles(0, -5.1682, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4852) * 94, 14, math.sin(5.4852) * 94)) * CFrame.Angles(0, -5.4852, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8022) * 103, 17, math.sin(5.8022) * 103)) * CFrame.Angles(0, -5.8022, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1192) * 112, 20, math.sin(6.1192) * 112)) * CFrame.Angles(0, -6.1192, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.153) * 40, 2, math.sin(0.153) * 40)) * CFrame.Angles(0, -0.153, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.47) * 49, 5, math.sin(0.47) * 49)) * CFrame.Angles(0, -0.47, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.787) * 58, 8, math.sin(0.787) * 58)) * CFrame.Angles(0, -0.787, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.104) * 67, 11, math.sin(1.104) * 67)) * CFrame.Angles(0, -1.104, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.421) * 76, 14, math.sin(1.421) * 76)) * CFrame.Angles(0, -1.421, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.738) * 85, 17, math.sin(1.738) * 85)) * CFrame.Angles(0, -1.738, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.055) * 94, 20, math.sin(2.055) * 94)) * CFrame.Angles(0, -2.055, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.372) * 103, 2, math.sin(2.372) * 103)) * CFrame.Angles(0, -2.372, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.689) * 112, 5, math.sin(2.689) * 112)) * CFrame.Angles(0, -2.689, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.006) * 40, 8, math.sin(3.006) * 40)) * CFrame.Angles(0, -3.006, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.323) * 49, 11, math.sin(3.323) * 49)) * CFrame.Angles(0, -3.323, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.64) * 58, 14, math.sin(3.64) * 58)) * CFrame.Angles(0, -3.64, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.957) * 67, 17, math.sin(3.957) * 67)) * CFrame.Angles(0, -3.957, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.274) * 76, 20, math.sin(4.274) * 76)) * CFrame.Angles(0, -4.274, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.591) * 85, 2, math.sin(4.591) * 85)) * CFrame.Angles(0, -4.591, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.908) * 94, 5, math.sin(4.908) * 94)) * CFrame.Angles(0, -4.908, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.225) * 103, 8, math.sin(5.225) * 103)) * CFrame.Angles(0, -5.225, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.542) * 112, 11, math.sin(5.542) * 112)) * CFrame.Angles(0, -5.542, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.859) * 40, 14, math.sin(5.859) * 40)) * CFrame.Angles(0, -5.859, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.176) * 49, 17, math.sin(6.176) * 49)) * CFrame.Angles(0, -6.176, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2098) * 58, 20, math.sin(0.2098) * 58)) * CFrame.Angles(0, -0.2098, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5268) * 67, 2, math.sin(0.5268) * 67)) * CFrame.Angles(0, -0.5268, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8438) * 76, 5, math.sin(0.8438) * 76)) * CFrame.Angles(0, -0.8438, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1608) * 85, 8, math.sin(1.1608) * 85)) * CFrame.Angles(0, -1.1608, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4778) * 94, 11, math.sin(1.4778) * 94)) * CFrame.Angles(0, -1.4778, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7948) * 103, 14, math.sin(1.7948) * 103)) * CFrame.Angles(0, -1.7948, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1118) * 112, 17, math.sin(2.1118) * 112)) * CFrame.Angles(0, -2.1118, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4288) * 40, 20, math.sin(2.4288) * 40)) * CFrame.Angles(0, -2.4288, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7458) * 49, 2, math.sin(2.7458) * 49)) * CFrame.Angles(0, -2.7458, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0628) * 58, 5, math.sin(3.0628) * 58)) * CFrame.Angles(0, -3.0628, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3798) * 67, 8, math.sin(3.3798) * 67)) * CFrame.Angles(0, -3.3798, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6968) * 76, 11, math.sin(3.6968) * 76)) * CFrame.Angles(0, -3.6968, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0138) * 85, 14, math.sin(4.0138) * 85)) * CFrame.Angles(0, -4.0138, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3308) * 94, 17, math.sin(4.3308) * 94)) * CFrame.Angles(0, -4.3308, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6478) * 103, 20, math.sin(4.6478) * 103)) * CFrame.Angles(0, -4.6478, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9648) * 112, 2, math.sin(4.9648) * 112)) * CFrame.Angles(0, -4.9648, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2818) * 40, 5, math.sin(5.2818) * 40)) * CFrame.Angles(0, -5.2818, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5988) * 49, 8, math.sin(5.5988) * 49)) * CFrame.Angles(0, -5.5988, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9158) * 58, 11, math.sin(5.9158) * 58)) * CFrame.Angles(0, -5.9158, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2328) * 67, 14, math.sin(6.2328) * 67)) * CFrame.Angles(0, -6.2328, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2667) * 76, 17, math.sin(0.2667) * 76)) * CFrame.Angles(0, -0.2667, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5837) * 85, 20, math.sin(0.5837) * 85)) * CFrame.Angles(0, -0.5837, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9007) * 94, 2, math.sin(0.9007) * 94)) * CFrame.Angles(0, -0.9007, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2177) * 103, 5, math.sin(1.2177) * 103)) * CFrame.Angles(0, -1.2177, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5347) * 112, 8, math.sin(1.5347) * 112)) * CFrame.Angles(0, -1.5347, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8517) * 40, 11, math.sin(1.8517) * 40)) * CFrame.Angles(0, -1.8517, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1687) * 49, 14, math.sin(2.1687) * 49)) * CFrame.Angles(0, -2.1687, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4857) * 58, 17, math.sin(2.4857) * 58)) * CFrame.Angles(0, -2.4857, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8027) * 67, 20, math.sin(2.8027) * 67)) * CFrame.Angles(0, -2.8027, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
 end
-
-nodeBtns.temple.BackgroundColor3 = Color3.fromRGB(70, 90, 130)
--- >>>>>>>>>> 第 6 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 7 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 7 段 / 24
--- 本段: 单 Heartbeat 近距检测, 三地路由, 传送入口填进 UI 表
-local function clearGate()
-    if gateFolder then
-        gateFolder:Destroy()
-        gateFolder = nil
+table.insert(DECOR_FNS, decor08)
+-- >>>>>>>>>> 第 08 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 09 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 09 段: 专属传送入场动画 + 专属撤离收图动画 | 原生 Instance.new / 无外链 / 无第三方库
+-- 传送入场动画: 本图专属, 与其余四张不重样
+local function travelSky(hrp, F)
+    local rail = Instance.new("Folder")
+    rail.Name = "Rail"
+    rail.Parent = F
+    for i = 0, 15 do
+        local z = VIEW_POS.Z - i * ((VIEW_POS.Z - LAND_POS.Z) / 15)
+        local seg = place(rail, { Size = Vector3.new(12, 1, 9), CFrame = CFrame.new(CENTER.X, CENTER.Y - 2 + math.sin(i * 0.4) * 2, z) * CFrame.Angles(math.rad(18), 0, 0), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.8 })
+        seg.CFrame = seg.CFrame + Vector3.new(0, 60 - i * 2, 0)
+        tweenTo(seg, { CFrame = seg.CFrame - Vector3.new(0, 60 - i * 2, 0), Transparency = 0.28 }, 0.7, Enum.EasingStyle.Back)
+        task.wait(0.045)
     end
-    portalBuilt = false
-    nearFired = false
+    task.wait(0.8)
+    for i = 1, 8 do
+        local t = i / 8
+        local z = VIEW_POS.Z + (LAND_POS.Z - VIEW_POS.Z) * t
+        tweenTo(hrp, { CFrame = CFrame.new(Vector3.new(CENTER.X, CENTER.Y + 6 - 6 * t, z), CENTER) }, 0.16, Enum.EasingStyle.Linear)
+        task.wait(0.17)
+    end
+    tweenTo(hrp, { CFrame = CFrame.new(LAND_POS, CENTER) }, 0.4, Enum.EasingStyle.Bounce)
+    task.wait(0.45)
+    for _, c in ipairs(rail:GetChildren()) do
+        if c:IsA("BasePart") then tweenTo(c, { Transparency = 1 }, 0.5) end
+    end
+    task.wait(0.55)
+    pcall(function() rail:Destroy() end)
 end
 
-local function destroyAll()
-    clearGate()
-    if skyFolder then skyFolder:Destroy(); skyFolder = nil end
-    if caveFolder then caveFolder:Destroy(); caveFolder = nil end
-    if forestFolder then forestFolder:Destroy(); forestFolder = nil end
-    palaceOrb = nil
-    gateAnchors.cave = nil
-    gateAnchors.forest = nil
+-- 撤离 / 收地图动画: 本图专属, 与启动、返回都不重样
+local function evacSky(F)
+    local parts = grabParts(F, 90)
+    for i, d in ipairs(parts) do
+        tweenTo(d.part, { CFrame = CFrame.new(CENTER) * CFrame.Angles(0, math.rad(i * 7), 0) + Vector3.new(0, 18 + i * 0.3, 0) }, 0.6, Enum.EasingStyle.Quad)
+        task.wait(0.008)
+    end
+    task.wait(0.65)
+    for i, d in ipairs(parts) do
+        local a = math.rad(i * 13.7)
+        tweenTo(d.part, { CFrame = d.target + Vector3.new(math.cos(a) * 220, 160 + math.sin(a) * 90, math.sin(a) * 220), Transparency = 1 }, 1.1)
+        task.wait(0.006)
+    end
+    task.wait(1.2)
+end
+local function decor09(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4339) * 40, 17, math.sin(0.4339) * 40)) * CFrame.Angles(0, -0.4339, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7509) * 49, 20, math.sin(0.7509) * 49)) * CFrame.Angles(0, -0.7509, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0679) * 58, 2, math.sin(1.0679) * 58)) * CFrame.Angles(0, -1.0679, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3849) * 67, 5, math.sin(1.3849) * 67)) * CFrame.Angles(0, -1.3849, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7019) * 76, 8, math.sin(1.7019) * 76)) * CFrame.Angles(0, -1.7019, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0189) * 85, 11, math.sin(2.0189) * 85)) * CFrame.Angles(0, -2.0189, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3359) * 94, 14, math.sin(2.3359) * 94)) * CFrame.Angles(0, -2.3359, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6529) * 103, 17, math.sin(2.6529) * 103)) * CFrame.Angles(0, -2.6529, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9699) * 112, 20, math.sin(2.9699) * 112)) * CFrame.Angles(0, -2.9699, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2869) * 40, 2, math.sin(3.2869) * 40)) * CFrame.Angles(0, -3.2869, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6039) * 49, 5, math.sin(3.6039) * 49)) * CFrame.Angles(0, -3.6039, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9209) * 58, 8, math.sin(3.9209) * 58)) * CFrame.Angles(0, -3.9209, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2379) * 67, 11, math.sin(4.2379) * 67)) * CFrame.Angles(0, -4.2379, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5549) * 76, 14, math.sin(4.5549) * 76)) * CFrame.Angles(0, -4.5549, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8719) * 85, 17, math.sin(4.8719) * 85)) * CFrame.Angles(0, -4.8719, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1889) * 94, 20, math.sin(5.1889) * 94)) * CFrame.Angles(0, -5.1889, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5059) * 103, 2, math.sin(5.5059) * 103)) * CFrame.Angles(0, -5.5059, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8229) * 112, 5, math.sin(5.8229) * 112)) * CFrame.Angles(0, -5.8229, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1399) * 40, 8, math.sin(6.1399) * 40)) * CFrame.Angles(0, -6.1399, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1737) * 49, 11, math.sin(0.1737) * 49)) * CFrame.Angles(0, -0.1737, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4907) * 58, 14, math.sin(0.4907) * 58)) * CFrame.Angles(0, -0.4907, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8077) * 67, 17, math.sin(0.8077) * 67)) * CFrame.Angles(0, -0.8077, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1247) * 76, 20, math.sin(1.1247) * 76)) * CFrame.Angles(0, -1.1247, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4417) * 85, 2, math.sin(1.4417) * 85)) * CFrame.Angles(0, -1.4417, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7587) * 94, 5, math.sin(1.7587) * 94)) * CFrame.Angles(0, -1.7587, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0757) * 103, 8, math.sin(2.0757) * 103)) * CFrame.Angles(0, -2.0757, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3927) * 112, 11, math.sin(2.3927) * 112)) * CFrame.Angles(0, -2.3927, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7097) * 40, 14, math.sin(2.7097) * 40)) * CFrame.Angles(0, -2.7097, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0267) * 49, 17, math.sin(3.0267) * 49)) * CFrame.Angles(0, -3.0267, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3437) * 58, 20, math.sin(3.3437) * 58)) * CFrame.Angles(0, -3.3437, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6607) * 67, 2, math.sin(3.6607) * 67)) * CFrame.Angles(0, -3.6607, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9777) * 76, 5, math.sin(3.9777) * 76)) * CFrame.Angles(0, -3.9777, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2947) * 85, 8, math.sin(4.2947) * 85)) * CFrame.Angles(0, -4.2947, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6117) * 94, 11, math.sin(4.6117) * 94)) * CFrame.Angles(0, -4.6117, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9287) * 103, 14, math.sin(4.9287) * 103)) * CFrame.Angles(0, -4.9287, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2457) * 112, 17, math.sin(5.2457) * 112)) * CFrame.Angles(0, -5.2457, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5627) * 40, 20, math.sin(5.5627) * 40)) * CFrame.Angles(0, -5.5627, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8797) * 49, 2, math.sin(5.8797) * 49)) * CFrame.Angles(0, -5.8797, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1967) * 58, 5, math.sin(6.1967) * 58)) * CFrame.Angles(0, -6.1967, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2305) * 67, 8, math.sin(0.2305) * 67)) * CFrame.Angles(0, -0.2305, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5475) * 76, 11, math.sin(0.5475) * 76)) * CFrame.Angles(0, -0.5475, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8645) * 85, 14, math.sin(0.8645) * 85)) * CFrame.Angles(0, -0.8645, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1815) * 94, 17, math.sin(1.1815) * 94)) * CFrame.Angles(0, -1.1815, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4985) * 103, 20, math.sin(1.4985) * 103)) * CFrame.Angles(0, -1.4985, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8155) * 112, 2, math.sin(1.8155) * 112)) * CFrame.Angles(0, -1.8155, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1325) * 40, 5, math.sin(2.1325) * 40)) * CFrame.Angles(0, -2.1325, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4495) * 49, 8, math.sin(2.4495) * 49)) * CFrame.Angles(0, -2.4495, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7665) * 58, 11, math.sin(2.7665) * 58)) * CFrame.Angles(0, -2.7665, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0835) * 67, 14, math.sin(3.0835) * 67)) * CFrame.Angles(0, -3.0835, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4005) * 76, 17, math.sin(3.4005) * 76)) * CFrame.Angles(0, -3.4005, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7175) * 85, 20, math.sin(3.7175) * 85)) * CFrame.Angles(0, -3.7175, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0345) * 94, 2, math.sin(4.0345) * 94)) * CFrame.Angles(0, -4.0345, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3515) * 103, 5, math.sin(4.3515) * 103)) * CFrame.Angles(0, -4.3515, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6685) * 112, 8, math.sin(4.6685) * 112)) * CFrame.Angles(0, -4.6685, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9855) * 40, 11, math.sin(4.9855) * 40)) * CFrame.Angles(0, -4.9855, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3025) * 49, 14, math.sin(5.3025) * 49)) * CFrame.Angles(0, -5.3025, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6195) * 58, 17, math.sin(5.6195) * 58)) * CFrame.Angles(0, -5.6195, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9365) * 67, 20, math.sin(5.9365) * 67)) * CFrame.Angles(0, -5.9365, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2535) * 76, 2, math.sin(6.2535) * 76)) * CFrame.Angles(0, -6.2535, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2873) * 85, 5, math.sin(0.2873) * 85)) * CFrame.Angles(0, -0.2873, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6043) * 94, 8, math.sin(0.6043) * 94)) * CFrame.Angles(0, -0.6043, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9213) * 103, 11, math.sin(0.9213) * 103)) * CFrame.Angles(0, -0.9213, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2383) * 112, 14, math.sin(1.2383) * 112)) * CFrame.Angles(0, -1.2383, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5553) * 40, 17, math.sin(1.5553) * 40)) * CFrame.Angles(0, -1.5553, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8723) * 49, 20, math.sin(1.8723) * 49)) * CFrame.Angles(0, -1.8723, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1893) * 58, 2, math.sin(2.1893) * 58)) * CFrame.Angles(0, -2.1893, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5063) * 67, 5, math.sin(2.5063) * 67)) * CFrame.Angles(0, -2.5063, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8233) * 76, 8, math.sin(2.8233) * 76)) * CFrame.Angles(0, -2.8233, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1403) * 85, 11, math.sin(3.1403) * 85)) * CFrame.Angles(0, -3.1403, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.4573) * 94, 14, math.sin(3.4573) * 94)) * CFrame.Angles(0, -3.4573, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7743) * 103, 17, math.sin(3.7743) * 103)) * CFrame.Angles(0, -3.7743, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0913) * 112, 20, math.sin(4.0913) * 112)) * CFrame.Angles(0, -4.0913, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4083) * 40, 2, math.sin(4.4083) * 40)) * CFrame.Angles(0, -4.4083, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7253) * 49, 5, math.sin(4.7253) * 49)) * CFrame.Angles(0, -4.7253, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0423) * 58, 8, math.sin(5.0423) * 58)) * CFrame.Angles(0, -5.0423, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.3593) * 67, 11, math.sin(5.3593) * 67)) * CFrame.Angles(0, -5.3593, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6763) * 76, 14, math.sin(5.6763) * 76)) * CFrame.Angles(0, -5.6763, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9933) * 85, 17, math.sin(5.9933) * 85)) * CFrame.Angles(0, -5.9933, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0271) * 94, 20, math.sin(0.0271) * 94)) * CFrame.Angles(0, -0.0271, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3441) * 103, 2, math.sin(0.3441) * 103)) * CFrame.Angles(0, -0.3441, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6611) * 112, 5, math.sin(0.6611) * 112)) * CFrame.Angles(0, -0.6611, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9781) * 40, 8, math.sin(0.9781) * 40)) * CFrame.Angles(0, -0.9781, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2951) * 49, 11, math.sin(1.2951) * 49)) * CFrame.Angles(0, -1.2951, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6121) * 58, 14, math.sin(1.6121) * 58)) * CFrame.Angles(0, -1.6121, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9291) * 67, 17, math.sin(1.9291) * 67)) * CFrame.Angles(0, -1.9291, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2461) * 76, 20, math.sin(2.2461) * 76)) * CFrame.Angles(0, -2.2461, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5631) * 85, 2, math.sin(2.5631) * 85)) * CFrame.Angles(0, -2.5631, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8801) * 94, 5, math.sin(2.8801) * 94)) * CFrame.Angles(0, -2.8801, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1971) * 103, 8, math.sin(3.1971) * 103)) * CFrame.Angles(0, -3.1971, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5141) * 112, 11, math.sin(3.5141) * 112)) * CFrame.Angles(0, -3.5141, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8311) * 40, 14, math.sin(3.8311) * 40)) * CFrame.Angles(0, -3.8311, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1481) * 49, 17, math.sin(4.1481) * 49)) * CFrame.Angles(0, -4.1481, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4651) * 58, 20, math.sin(4.4651) * 58)) * CFrame.Angles(0, -4.4651, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7821) * 67, 2, math.sin(4.7821) * 67)) * CFrame.Angles(0, -4.7821, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0991) * 76, 5, math.sin(5.0991) * 76)) * CFrame.Angles(0, -5.0991, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4161) * 85, 8, math.sin(5.4161) * 85)) * CFrame.Angles(0, -5.4161, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7331) * 94, 11, math.sin(5.7331) * 94)) * CFrame.Angles(0, -5.7331, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0501) * 103, 14, math.sin(6.0501) * 103)) * CFrame.Angles(0, -6.0501, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0839) * 112, 17, math.sin(0.0839) * 112)) * CFrame.Angles(0, -0.0839, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4009) * 40, 20, math.sin(0.4009) * 40)) * CFrame.Angles(0, -0.4009, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7179) * 49, 2, math.sin(0.7179) * 49)) * CFrame.Angles(0, -0.7179, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0349) * 58, 5, math.sin(1.0349) * 58)) * CFrame.Angles(0, -1.0349, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3519) * 67, 8, math.sin(1.3519) * 67)) * CFrame.Angles(0, -1.3519, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6689) * 76, 11, math.sin(1.6689) * 76)) * CFrame.Angles(0, -1.6689, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9859) * 85, 14, math.sin(1.9859) * 85)) * CFrame.Angles(0, -1.9859, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3029) * 94, 17, math.sin(2.3029) * 94)) * CFrame.Angles(0, -2.3029, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6199) * 103, 20, math.sin(2.6199) * 103)) * CFrame.Angles(0, -2.6199, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9369) * 112, 2, math.sin(2.9369) * 112)) * CFrame.Angles(0, -2.9369, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2539) * 40, 5, math.sin(3.2539) * 40)) * CFrame.Angles(0, -3.2539, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5709) * 49, 8, math.sin(3.5709) * 49)) * CFrame.Angles(0, -3.5709, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8879) * 58, 11, math.sin(3.8879) * 58)) * CFrame.Angles(0, -3.8879, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2049) * 67, 14, math.sin(4.2049) * 67)) * CFrame.Angles(0, -4.2049, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5219) * 76, 17, math.sin(4.5219) * 76)) * CFrame.Angles(0, -4.5219, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8389) * 85, 20, math.sin(4.8389) * 85)) * CFrame.Angles(0, -4.8389, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1559) * 94, 2, math.sin(5.1559) * 94)) * CFrame.Angles(0, -5.1559, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4729) * 103, 5, math.sin(5.4729) * 103)) * CFrame.Angles(0, -5.4729, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7899) * 112, 8, math.sin(5.7899) * 112)) * CFrame.Angles(0, -5.7899, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1069) * 40, 11, math.sin(6.1069) * 40)) * CFrame.Angles(0, -6.1069, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1408) * 49, 14, math.sin(0.1408) * 49)) * CFrame.Angles(0, -0.1408, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4578) * 58, 17, math.sin(0.4578) * 58)) * CFrame.Angles(0, -0.4578, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7748) * 67, 20, math.sin(0.7748) * 67)) * CFrame.Angles(0, -0.7748, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0918) * 76, 2, math.sin(1.0918) * 76)) * CFrame.Angles(0, -1.0918, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4088) * 85, 5, math.sin(1.4088) * 85)) * CFrame.Angles(0, -1.4088, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7258) * 94, 8, math.sin(1.7258) * 94)) * CFrame.Angles(0, -1.7258, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0428) * 103, 11, math.sin(2.0428) * 103)) * CFrame.Angles(0, -2.0428, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3598) * 112, 14, math.sin(2.3598) * 112)) * CFrame.Angles(0, -2.3598, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6768) * 40, 17, math.sin(2.6768) * 40)) * CFrame.Angles(0, -2.6768, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9938) * 49, 20, math.sin(2.9938) * 49)) * CFrame.Angles(0, -2.9938, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3108) * 58, 2, math.sin(3.3108) * 58)) * CFrame.Angles(0, -3.3108, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6278) * 67, 5, math.sin(3.6278) * 67)) * CFrame.Angles(0, -3.6278, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9448) * 76, 8, math.sin(3.9448) * 76)) * CFrame.Angles(0, -3.9448, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2618) * 85, 11, math.sin(4.2618) * 85)) * CFrame.Angles(0, -4.2618, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5788) * 94, 14, math.sin(4.5788) * 94)) * CFrame.Angles(0, -4.5788, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8958) * 103, 17, math.sin(4.8958) * 103)) * CFrame.Angles(0, -4.8958, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2128) * 112, 20, math.sin(5.2128) * 112)) * CFrame.Angles(0, -5.2128, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5298) * 40, 2, math.sin(5.5298) * 40)) * CFrame.Angles(0, -5.5298, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8468) * 49, 5, math.sin(5.8468) * 49)) * CFrame.Angles(0, -5.8468, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1638) * 58, 8, math.sin(6.1638) * 58)) * CFrame.Angles(0, -6.1638, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1976) * 67, 11, math.sin(0.1976) * 67)) * CFrame.Angles(0, -0.1976, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5146) * 76, 14, math.sin(0.5146) * 76)) * CFrame.Angles(0, -0.5146, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8316) * 85, 17, math.sin(0.8316) * 85)) * CFrame.Angles(0, -0.8316, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1486) * 94, 20, math.sin(1.1486) * 94)) * CFrame.Angles(0, -1.1486, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4656) * 103, 2, math.sin(1.4656) * 103)) * CFrame.Angles(0, -1.4656, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7826) * 112, 5, math.sin(1.7826) * 112)) * CFrame.Angles(0, -1.7826, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0996) * 40, 8, math.sin(2.0996) * 40)) * CFrame.Angles(0, -2.0996, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4166) * 49, 11, math.sin(2.4166) * 49)) * CFrame.Angles(0, -2.4166, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7336) * 58, 14, math.sin(2.7336) * 58)) * CFrame.Angles(0, -2.7336, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0506) * 67, 17, math.sin(3.0506) * 67)) * CFrame.Angles(0, -3.0506, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3676) * 76, 20, math.sin(3.3676) * 76)) * CFrame.Angles(0, -3.3676, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor09)
+-- >>>>>>>>>> 第 09 段结束 <<<<<<<<<<
+-- >>>>>>>>>> 第 10 段开始 <<<<<<<<<<
+-- S O N I C | 作者: 李佳 (yuh5710t) | 天空神殿
+-- 第 10 段: 主流程, 状态机, 兜底绑定 | 原生 Instance.new / 无外链 / 无第三方库
+-- 主流程: 赋值前向声明, 统一调用装饰函数, 状态机收尾
+local function buildScene()
+    local F = Instance.new("Folder")
+    F.Name = "SonicScene_sky"
+    F.Parent = workspace
+    sceneFolder = F
+    for _, fn in ipairs(DECOR_FNS) do
+        pcall(fn, F)
+    end
+    return F
 end
 
-local function finishTravel()
-    clearGate()
+local function startAmbient()
+    if ambientRunning then return end
+    ambientRunning = true
+    if ambientMap then task.spawn(ambientMap) end
 end
 
--- 三地建场函数往后段填, 这里先放进表, 前面点传送就能查到
-UI.travel = function(key)
-    if busy then return end
-    if not checked then return end
+goToScene = function()
+    if busy or inside then return end
     busy = true
     local hrp = getHRP()
     if not hrp then
         busy = false
-        rowState.Text = "状态: 角色还没加载"
         return
     end
-    if not inside then savedCF = hrp.CFrame end
+    savedCF = hrp.CFrame
     freezeChar(true)
-    rowState.Text = "状态: 铺轨道中"
-    local fn = ({ temple = UI.buildTemple, cave = UI.buildCave, forest = UI.buildForest })[key]
-    if fn then
-        pcall(fn)
-    else
-        rowState.Text = "状态: 该场景还没载入"
-    end
+    hrp.CFrame = CFrame.new(VIEW_POS, CENTER)
+    panel.Visible = false
+    ball.Visible = true
+    ball.Text = "看"
+    local F = buildScene()
+    startAmbient()
+    pcall(function() introSky(F) end)
+    pcall(function() travelSky(hrp, F) end)
     freezeChar(false)
     inside = true
+    ball.Text = "回"
     busy = false
-    rowState.Text = "状态: 已抵达 " .. PLACES[key].name
 end
 
--- 近距检测: 走进范围才拼门, 不在身上生成任何东西
-RunService.Heartbeat:Connect(function()
-    if not inside then return end
-    local hrp = getHRP()
-    if not hrp then return end
-    if UI.nearCheck then
-        pcall(UI.nearCheck, hrp.Position)
-    end
-end)
--- >>>>>>>>>> 第 7 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 8 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 8 段 / 24
--- 本段: 传送动画 A, 16 段主轨 + 两侧护栏逐块从上方落下铺轨
-local trackFolder = nil
-
-local function buildTrack(fromPos, toPos, tint)
-    if trackFolder then trackFolder:Destroy() end
-    trackFolder = Instance.new("Folder")
-    trackFolder.Name = "SonicTrack"
-    trackFolder.Parent = workspace
-
-    local dir = toPos - fromPos
-    local len = dir.Magnitude
-    local unit = dir.Unit
-    local cf0 = CFrame.new(fromPos, toPos)
-    local blocks = {}
-    for i = 0, 15 do
-        local at = fromPos + unit * (len * i / 15)
-        local cf = CFrame.new(at, toPos)
-        local main = place(trackFolder, { Size = Vector3.new(9, 1.2, len / 16 + 1), CFrame = cf, Material = Enum.Material.Metal, Color = tint, Transparency = 0.18 })
-        table.insert(blocks, main)
-    end
-    for i = 0, 15 do
-        local at = fromPos + unit * (len * i / 15)
-        local cf = CFrame.new(at, toPos)
-        local l = place(trackFolder, { Size = Vector3.new(1, 2, len / 16 + 1), CFrame = cf * CFrame.new(-5, 1.6, 0), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.45 })
-        local r = place(trackFolder, { Size = Vector3.new(1, 2, len / 16 + 1), CFrame = cf * CFrame.new(5, 1.6, 0), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.45 })
-        table.insert(blocks, l)
-        table.insert(blocks, r)
-    end
-    dropIn(grabParts(trackFolder), 0.55)
-    return trackFolder
-end
-UI.buildTrack = buildTrack
--- >>>>>>>>>> 第 8 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 9 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 9 段 / 24
--- 本段: 传送动画 B, 沿轨 8 段推进 + 落地缓冲 + 轨道逐块抬起回收
-local function rideTrack(fromPos, toPos)
-    local hrp = getHRP()
-    if not hrp then return end
-    local dir = toPos - fromPos
-    local unit = dir.Unit
-    local len = dir.Magnitude
-    for i = 1, 8 do
-        local at = fromPos + unit * (len * i / 8)
-        TweenService:Create(hrp, TweenInfo.new(0.18, Enum.EasingStyle.Linear), {
-            CFrame = CFrame.new(at + Vector3.new(0, 4, 0), toPos),
-        }):Play()
-        task.wait(0.19)
-    end
-    -- 落地压弹缓冲, 不瞬移
-    TweenService:Create(hrp, TweenInfo.new(0.35, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), {
-        CFrame = CFrame.new(toPos, toPos + unit),
-    }):Play()
-    task.wait(0.4)
-    if trackFolder then
-        local parts = grabParts(trackFolder)
-        for _, d in ipairs(parts) do
-            TweenService:Create(d.part, TweenInfo.new(0.6, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-                CFrame = d.target + Vector3.new(0, 40, 0),
-                Transparency = 1,
-            }):Play()
-        end
-        task.wait(0.65)
-        trackFolder:Destroy()
-        trackFolder = nil
-    end
-end
-UI.rideTrack = rideTrack
--- >>>>>>>>>> 第 9 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 10 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 10 段 / 24
--- 本段: 三地建场外壳, 统一走铺轨 -> 推进 -> 拼场, 坐标贴地不悬空
-local function enterPlace(key)
-    local p = PLACES[key]
-    if not p then return end
-    local hrp = getHRP()
-    if not hrp then return end
-    local startPos = hrp.Position
-    buildTrack(startPos, p.land, p.tint)
-    rideTrack(startPos, p.land)
+collapseScene = function()
+    if not sceneFolder then return end
+    ambientRunning = false
+    local F = sceneFolder
+    pcall(function() evacSky(F) end)
+    local ok = pcall(function() sceneFolder:Destroy() end)
+    if not ok then sceneFolder = nil end
+    sceneFolder = nil
+    ambientRunning = false
+    npcList = {}
 end
 
--- 让每个场景的装饰都落在自己的地面高度上
-local function baseOf(key)
-    if key == "temple" then return SKY_POS end
-    if key == "cave" then return CAVE_POS end
-    return FOREST_POS
-end
-
-local function addLight(parent, part, col, range, bright)
-    local L = Instance.new("PointLight")
-    L.Color = col
-    L.Range = range
-    L.Brightness = bright
-    L.Parent = part
-    return L
-end
-
-local function gotoLand(key)
-    local p = PLACES[key]
-    local hrp = getHRP()
-    if hrp and p then
-        hrp.CFrame = CFrame.new(p.land, p.pos)
-    end
-end
-
-UI.enterPlace = enterPlace
-UI.baseOf = baseOf
-UI.addLight = addLight
-UI.gotoLand = gotoLand
--- >>>>>>>>>> 第 10 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 11 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 11 段 / 24
--- 本段: 天空神殿 加料 A, 玻璃地板, 观景栏杆, 金环, 四角尖塔, 拱廊, 地板下星点
-local function templeA(F)
-    local B = SKY_POS
-    -- 半透明玻璃主平台, 站边上能直接看到下面玩家在动
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(5, 230, 230), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, -3), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.45 })
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(4, 196, 196), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 1), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Marble, Color = MARBLE, Transparency = 0.3 })
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(5, 150, 150), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 4), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Marble, Color = MARBLE, Transparency = 0.12 })
-
-    -- 观景栏杆 24 段, 矮, 不挡往下看
-    for i = 0, 23 do
-        local a = (i / 24) * math.pi * 2
-        local x = math.cos(a) * 108
-        local z = math.sin(a) * 108
-        place(F, { Size = Vector3.new(3, 7, 3), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 6), z)), Material = Enum.Material.Metal, Color = GOLD })
-        place(F, { Size = Vector3.new(8, 2, 3), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 10), z)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Metal, Color = GOLD })
-    end
-
-    -- 三层同心金环铺地
-    for ring = 1, 3 do
-        local r = 30 + ring * 20
-        for i = 0, 23 do
-            local a = (i / 24) * math.pi * 2
-            place(F, { Size = Vector3.new(5, 1, 3), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * r, groundY(B, 7), math.sin(a) * r)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Metal, Color = GOLD })
-        end
-    end
-
-    -- 加料: 四角尖塔, 每层收小, 压在地板上不悬空
-    for sx = -1, 1, 2 do
-        for sz = -1, 1, 2 do
-            local bx = sx * 92
-            local bz = sz * 92
-            for i = 0, 3 do
-                local w = 12 - i * 2
-                place(F, { Size = Vector3.new(w, 6, w), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 8 + i * 6), bz)), Material = Enum.Material.Marble, Color = MARBLE2 })
-            end
-            place(F, { Size = Vector3.new(3, 8, 3), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 36), bz)), Material = Enum.Material.Metal, Color = GOLD })
-        end
-    end
-
-    -- 加料: 柱间拱廊, 12 根矮柱加横梁连成一圈
-    for i = 0, 11 do
-        local a = (i / 12) * math.pi * 2
-        local a2 = ((i + 1) / 12) * math.pi * 2
-        local x = math.cos(a) * 78
-        local z = math.sin(a) * 78
-        place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(24, 6, 6), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 17), z)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Marble, Color = WHITE })
-        place(F, { Size = Vector3.new(10, 4, 10), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 30), z)), Material = Enum.Material.Metal, Color = GOLD })
-        local mx = (x + math.cos(a2) * 78) * 0.5
-        local mz = (z + math.sin(a2) * 78) * 0.5
-        place(F, { Size = Vector3.new(6, 3, 34), CFrame = CFrame.new(B + Vector3.new(mx, groundY(B, 31), mz)) * CFrame.Angles(0, -a - math.pi / 12, 0), Material = Enum.Material.Marble, Color = MARBLE })
-    end
-
-    -- 加料: 玻璃地板下方的星点方块, 往下看有东西在动的地标
-    for i = 0, 15 do
-        local a = (i / 16) * math.pi * 2
-        local r = 40 + (i % 4) * 18
-        place(F, { Size = Vector3.new(3, 3, 3), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * r, groundY(B, -22 - (i % 3) * 6), math.sin(a) * r)), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.4 })
-    end
-end
-UI.templeA = templeA
--- >>>>>>>>>> 第 11 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 12 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 12 段 / 24
--- 本段: 天空神殿 加料 B, 可坐王座, 浮雕墙, 石像, 火盆, 悬浮符文环, 双灯
-local function templeB(F)
-    local B = SKY_POS
-    local tBase = place(F, { Size = Vector3.new(32, 5, 28), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 10), -24)), Material = Enum.Material.Marble, Color = WHITE })
-    place(F, { Size = Vector3.new(16, 4, 14), CFrame = tBase.CFrame + Vector3.new(0, 5, 0), Material = Enum.Material.Marble, Color = MARBLE2 })
-    place(F, { Size = Vector3.new(16, 22, 5), CFrame = tBase.CFrame + Vector3.new(0, 15, -11), Material = Enum.Material.Marble, Color = WHITE })
-    place(F, { Size = Vector3.new(4, 11, 14), CFrame = tBase.CFrame + Vector3.new(-10, 8, 0), Material = Enum.Material.Marble, Color = MARBLE2 })
-    place(F, { Size = Vector3.new(4, 11, 14), CFrame = tBase.CFrame + Vector3.new(10, 8, 0), Material = Enum.Material.Marble, Color = MARBLE2 })
-    place(F, { Size = Vector3.new(20, 3, 4), CFrame = tBase.CFrame + Vector3.new(0, 27, -11), Material = Enum.Material.Metal, Color = GOLD })
-
-    -- 王位真能坐: Seat 对齐坐面, 坐着也能透过玻璃看下面
-    local seat = Instance.new("Seat")
-    seat.Name = "ThroneSeat"
-    seat.Anchored = true
-    seat.Size = Vector3.new(14, 2, 12)
-    seat.CFrame = tBase.CFrame + Vector3.new(0, 8, 1)
-    seat.Material = Enum.Material.Marble
-    seat.Color = MARBLE
-    seat.Parent = F
-    seat:GetPropertyChangedSignal("Occupant"):Connect(function()
-        if seat.Occupant then
-            rowState.Text = "状态: 已坐上王位"
-        end
-    end)
-
-    for i = -2, 2 do
-        place(F, { Size = Vector3.new(3, 6, 3), CFrame = tBase.CFrame + Vector3.new(i * 4, 30, -11), Material = Enum.Material.Metal, Color = GOLD })
-    end
-    for i = 0, 2 do
-        place(F, { Size = Vector3.new(28 - i * 4, 2, 5), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 8 + i * 2), -6 + i * 5)), Material = Enum.Material.Marble, Color = MARBLE })
-    end
-
-    -- 加料: 王座后浮雕墙, 物理方块拼出纹样, 全部贴地起
-    for i = -4, 4 do
-        for j = 0, 3 do
-            if (i + j) % 2 == 0 then
-                place(F, { Size = Vector3.new(5, 5, 2), CFrame = CFrame.new(B + Vector3.new(i * 6, groundY(B, 12 + j * 6), -42)), Material = Enum.Material.Marble, Color = MARBLE2 })
-            end
-        end
-    end
-
-    -- 加料: 踏步两侧跪坐石像, 方块拼的, 压在台基上
-    for sx = -1, 1, 2 do
-        local bx = sx * 24
-        place(F, { Size = Vector3.new(7, 3, 7), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 9), -8)), Material = Enum.Material.Marble, Color = MARBLE2 })
-        place(F, { Size = Vector3.new(5, 9, 5), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 15), -8)), Material = Enum.Material.Marble, Color = WHITE })
-        place(F, { Size = Vector3.new(4, 4, 4), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 22), -8)), Material = Enum.Material.Marble, Color = MARBLE2 })
-    end
-
-    -- 加料: 头顶悬浮符文环, 12 块金方块围圈, 缓慢自转由第 13 段驱动
-    local ringFolder = Instance.new("Folder")
-    ringFolder.Name = "RuneRing"
-    ringFolder.Parent = F
-    for i = 0, 11 do
-        local a = (i / 12) * math.pi * 2
-        place(ringFolder, { Size = Vector3.new(4, 2, 7), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 46, groundY(B, 46), math.sin(a) * 46)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Neon, Color = GOLD, Transparency = 0.3 })
-    end
-
-    -- 火盆 + 双灯, 全部挂在物件上, 玩家身上一块特效都不生成
-    for sx = -1, 1, 2 do
-        local bx = sx * 20
-        place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(5, 9, 9), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 11), -24)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Metal, Color = GOLD })
-        local fire = place(F, { Shape = Enum.PartType.Ball, Size = Vector3.new(5, 5, 5), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 16), -24)), Material = Enum.Material.Neon, Color = EMBER, Transparency = 0.25 })
-        addLight(F, fire, EMBER, 30, 2)
-    end
-    local cap = place(F, { Size = Vector3.new(5, 5, 5), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 58), 0)), Material = Enum.Material.Marble, Color = MARBLE })
-    addLight(F, cap, Color3.fromRGB(255, 246, 226), 210, 2)
-    addLight(F, tBase, GLASS, 170, 1)
-
-    return ringFolder
-end
-UI.templeB = templeB
--- >>>>>>>>>> 第 12 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 13 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 13 段 / 24
--- 本段: 神殿总装, 压低宝珠, 符文环自转, 近距检测注册
-local function buildTemple()
-    if not skyFolder then
-        local F = Instance.new("Folder")
-        F.Name = "SkyPalace"
-        F.Parent = workspace
-        skyFolder = F
-        templeA(F)
-        local ring = templeB(F)
-
-        -- 王座后的交互宝珠, 压低到 y=14
-        local orb = place(F, { Shape = Enum.PartType.Ball, Size = Vector3.new(8, 8, 8), CFrame = CFrame.new(SKY_POS + Vector3.new(0, groundY(SKY_POS, 14), -56)), Material = Enum.Material.Neon, Color = VOID, Transparency = 0.18 })
-        addLight(F, orb, VOID, 42, 2)
-        palaceOrb = orb
-
-        flyIn(grabParts(F), 1.4)
-        if ring then
-            task.spawn(function()
-                while ring and ring.Parent do
-                    for _, p in ipairs(ring:GetChildren()) do
-                        if p:IsA("BasePart") then
-                            p.CFrame = p.CFrame * CFrame.Angles(0, 0.004, 0)
-                        end
-                    end
-                    task.wait(0.05)
-                end
-            end)
-        end
-    end
-    enterPlace("temple")
-end
-UI.buildTemple = buildTemple
--- 近距检测统一在第 17 段定义, 三地共用一套, 这里不重复
--- >>>>>>>>>> 第 13 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 14 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 14 段 / 24
--- 本段: 宝珠激活动画, 双环 16 块物理方块飞出成环, 宝珠自己变亮
-local function activateOrb(orb)
-    if not orb or not skyFolder then return end
-    local center = orb.CFrame
-    local ring = {}
-    for i = 0, 15 do
-        local a = (i / 16) * math.pi * 2
-        local rad = (i % 2 == 0) and 13 or 19
-        local target = center + Vector3.new(math.cos(a) * rad, math.sin(a) * rad, (i % 4) * 2)
-        local p = place(skyFolder, { Size = Vector3.new(3, 3, 3), CFrame = center, Material = Enum.Material.Neon, Color = VOID, Transparency = 1 })
-        table.insert(ring, { part = p, target = target })
-    end
-    for _, d in ipairs(ring) do
-        TweenService:Create(d.part, TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-            CFrame = d.target,
-            Transparency = 0.15,
-        }):Play()
-        task.wait(0.035)
-    end
-    TweenService:Create(orb, TweenInfo.new(0.7), { Transparency = 0.02 }):Play()
-    task.wait(0.85)
-    if UI.makeGate then
-        local gateCF = CFrame.new(SKY_POS + Vector3.new(0, groundY(SKY_POS, 8), -56))
-        pcall(UI.makeGate, skyFolder, gateCF, VOID, "cave")
-    end
-end
-UI.activateOrb = activateOrb
--- >>>>>>>>>> 第 14 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 15 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 15 段 / 24
--- 本段: 传送门重做, 20 立柱 + 7 拱顶 + 3 门槛 + 6 符文 + 8 引导砖逐块滑入
-local function makeGate(parent, baseCF, tint, targetKey)
-    if portalBuilt then return end
-    portalBuilt = true
-    clearGate()
-    portalBuilt = true
-    local G = Instance.new("Folder")
-    G.Name = "SonicGate"
-    G.Parent = parent
-    gateFolder = G
-
-    local blocks = {}
-    for side = -1, 1, 2 do
-        for i = 0, 4 do
-            table.insert(blocks, place(G, { Size = Vector3.new(4, 4, 4), CFrame = baseCF + Vector3.new(side * 11, 2 + i * 4, 0), Material = Enum.Material.Metal, Color = GOLD }))
-        end
-    end
-    for i = 0, 6 do
-        local a = math.pi * (i / 6)
-        local x = math.cos(a) * 11
-        local y = 22 + math.sin(a) * 9
-        table.insert(blocks, place(G, { Size = Vector3.new(5, 4, 4), CFrame = (baseCF + Vector3.new(x, y, 0)) * CFrame.Angles(0, 0, a - math.pi * 0.5), Material = Enum.Material.Marble, Color = MARBLE }))
-    end
-    for i = -1, 1 do
-        table.insert(blocks, place(G, { Size = Vector3.new(6, 2, 5), CFrame = baseCF + Vector3.new(i * 7, 0, 0), Material = Enum.Material.Metal, Color = GOLD }))
-    end
-    -- 加料: 门楣 6 块符文, 门面 8 块引导地砖, 逐块亮起不是一整块大平板
-    for i = 0, 5 do
-        table.insert(blocks, place(G, { Size = Vector3.new(2, 2, 2), CFrame = baseCF + Vector3.new(-10 + i * 4, 34, 0), Material = Enum.Material.Neon, Color = tint, Transparency = 0.2 }))
-    end
-    for i = 0, 7 do
-        table.insert(blocks, place(G, { Size = Vector3.new(3, 1, 5), CFrame = baseCF + Vector3.new(0, 0, 6 + i * 5), Material = Enum.Material.Neon, Color = tint, Transparency = 0.35 }))
-    end
-
-    local outer = place(G, { Size = Vector3.new(18, 22, 2), CFrame = baseCF + Vector3.new(0, 12, -1), Material = Enum.Material.Neon, Color = tint, Transparency = 0.92, CanCollide = false, CanTouch = true })
-    local inner = place(G, { Size = Vector3.new(14, 18, 1), CFrame = baseCF + Vector3.new(0, 11, 1), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.8, CanCollide = false })
-    addLight(G, outer, tint, 36, 2)
-
-    dropIn(grabParts(G), 0.7)
-    TweenService:Create(outer, TweenInfo.new(0.9, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Transparency = 0.42 }):Play()
-    TweenService:Create(inner, TweenInfo.new(0.9), { Transparency = 0.32 }):Play()
-    task.wait(0.95)
-
-    local fired = false
-    outer.Touched:Connect(function(hit)
-        if fired or busy then return end
-        local char = player.Character
-        if not char or not hit:IsDescendantOf(char) then return end
-        fired = true
-        TweenService:Create(outer, TweenInfo.new(0.35), { Transparency = 0.08 }):Play()
-        TweenService:Create(inner, TweenInfo.new(0.35), { Transparency = 0.05 }):Play()
-        task.wait(0.38)
-        if UI.hop then pcall(UI.hop, targetKey) end
-        TweenService:Create(outer, TweenInfo.new(0.6), { Transparency = 0.42 }):Play()
-        TweenService:Create(inner, TweenInfo.new(0.6), { Transparency = 0.32 }):Play()
-        task.wait(0.65)
-        fired = false
-    end)
-    return G
-end
-UI.makeGate = makeGate
--- >>>>>>>>>> 第 15 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 16 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 16 段 / 24
--- 本段: 走过门才传送, 门面吸收变亮, 目标场景按需拼装, 不在玩家身上生成特效
-local function hop(key)
+goBack = function()
     if busy then return end
     busy = true
-    rowState.Text = "状态: 穿过传送门"
-    clearGate()
-    local fn = ({ temple = UI.buildTemple, cave = UI.buildCave, forest = UI.buildForest })[key]
-    if fn then
-        pcall(fn)
-    else
-        rowState.Text = "状态: 目标场景还没载入"
-    end
-    finishTravel()
-    busy = false
-    rowState.Text = "状态: 已抵达 " .. PLACES[key].name
-end
-UI.hop = hop
-
-local function openGateAt(parent, baseCF, tint, targetKey)
-    clearGate()
-    if UI.makeGate then
-        pcall(UI.makeGate, parent, baseCF, tint, targetKey)
-    end
-end
-UI.openGateAt = openGateAt
--- >>>>>>>>>> 第 16 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 17 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 17 段 / 24
--- 本段: 神殿 -> 祭坛 -> 森林 -> 神殿 环形连通, 各场景近距出自己的返回门
-local ROUTES = {
-    temple = "cave",
-    cave = "forest",
-    forest = "temple",
-}
-
-UI.nextKey = function(key)
-    return ROUTES[key] or "temple"
-end
-
-UI.nearCheck = function(pos)
-    if busy then return end
-    if tick() - gateCooldown < 2 then return end
-    local key = DEST
-    local folder = ({ temple = skyFolder, cave = caveFolder, forest = forestFolder })[key]
-    if not folder then return end
-    -- 锚点建场时就缓存好, Heartbeat 里只做一次距离比较, 不遍历上千零件
-    local anchor = (key == "temple") and palaceOrb or gateAnchors[key]
-    if not anchor or not anchor.Parent then return end
-    if portalBuilt or nearFired then return end
-    if (pos - anchor.Position).Magnitude < 28 then
-        nearFired = true
-        gateCooldown = tick()
-        local tint = PLACES[key].tint
-        local nxt = UI.nextKey(key)
-        if key == "temple" then
-            if UI.activateOrb then pcall(UI.activateOrb, anchor) end
-        else
-            local gcf = CFrame.new(anchor.Position + Vector3.new(0, 2, 0))
-            if UI.openGateAt then pcall(UI.openGateAt, folder, gcf, tint, nxt) end
-        end
-    end
-end
--- >>>>>>>>>> 第 17 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 18 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 18 段 / 24
--- 本段: 诡异祭坛基地 加料 A, 圆形球壳经纬包裹, 多层内壁灯带, 垂链, 符文柱
-local function caveA(F)
-    local B = CAVE_POS
-    -- 圆形包裹: 40 块经纬球壳内壁, R=138 离玩家很远, 不是贴身黑球
-    for lat = -3, 3 do
-        local phi = (lat / 4) * math.pi * 0.5
-        local r = math.cos(phi) * 138
-        local y = math.sin(phi) * 138
-        local count = 10
-        for i = 0, count - 1 do
-            local a = (i / count) * math.pi * 2
-            local x = math.cos(a) * r
-            local z = math.sin(a) * r
-            place(F, { Size = Vector3.new(30, 22, 12), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, y + 30), z)) * CFrame.Angles(0, -a, phi), Material = Enum.Material.Slate, Color = SLATE, Transparency = 0.12 })
-        end
-    end
-    -- 地面暗岩台 + 环形走廊
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(8, 250, 250), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, -12), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Rock, Color = DARKROCK })
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 170, 170), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, -6), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Slate, Color = SLATE })
-    for i = 0, 23 do
-        local a = (i / 24) * math.pi * 2
-        place(F, { Size = Vector3.new(8, 2, 14), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 96, groundY(B, 1), math.sin(a) * 96)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Metal, Color = Color3.fromRGB(70, 78, 104) })
-    end
-
-    -- 加料: 三层内壁青光灯带, 一圈圈绕上去
-    for layer = 0, 2 do
-        local yy = 16 + layer * 26
-        for i = 0, 15 do
-            local a = (i / 16) * math.pi * 2
-            place(F, { Size = Vector3.new(4, 3, 12), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 128, groundY(B, yy), math.sin(a) * 128)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.4 })
-        end
-    end
-
-    -- 加料: 从顶部垂下的 8 串锁链方块, 全贴球壳不挡人
-    for i = 0, 7 do
-        local a = (i / 8) * math.pi * 2
-        local x = math.cos(a) * 62
-        local z = math.sin(a) * 62
-        for j = 0, 5 do
-            place(F, { Size = Vector3.new(2, 5, 2), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 74 - j * 10), z)), Material = Enum.Material.Metal, Color = Color3.fromRGB(90, 96, 120) })
-        end
-        place(F, { Size = Vector3.new(5, 5, 5), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 14), z)), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.3 })
-    end
-
-    -- 加料: 内壁 8 根符文柱, 压在地面起
-    for i = 0, 7 do
-        local a = (i / 8) * math.pi * 2
-        place(F, { Size = Vector3.new(6, 26, 6), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 108, groundY(B, 13), math.sin(a) * 108)), Material = Enum.Material.Slate, Color = Color3.fromRGB(96, 108, 140) })
-        place(F, { Size = Vector3.new(5, 3, 5), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 108, groundY(B, 28), math.sin(a) * 108)), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.25 })
-    end
-end
-UI.caveA = caveA
--- >>>>>>>>>> 第 18 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 19 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 19 段 / 24
--- 本段: 诡异祭坛基地 加料 B, 四层祭坛, 双锥核心, 悬浮控制台, 裂缝发光纹, 激活交互
-local function caveB(F)
-    local B = CAVE_POS
-    for i = 0, 3 do
-        local r = 38 - i * 8
-        place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, r * 2, r * 2), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 2 + i * 3), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Slate, Color = Color3.fromRGB(104, 116, 150) })
-    end
-    local coreA = place(F, { Size = Vector3.new(9, 9, 9), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 20), 0)) * CFrame.Angles(0, math.rad(45), math.rad(45)), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.22 })
-    local coreB = place(F, { Size = Vector3.new(7, 7, 7), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 20), 0)) * CFrame.Angles(math.rad(45), 0, 0), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.3 })
-    addLight(F, coreA, CYAN, 95, 2)
-
-    -- 加料: 祭坛外围 12 块悬浮方环, 高低错落贴着台面
-    for i = 0, 11 do
-        local a = (i / 12) * math.pi * 2
-        place(F, { Size = Vector3.new(6, 2, 6), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 52, groundY(B, 6 + (i % 3) * 2), math.sin(a) * 52)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Neon, Color = Color3.fromRGB(84, 168, 255), Transparency = 0.3 })
-    end
-
-    -- 加料: 地面裂缝发光纹, 16 段折线贴地
-    for i = 0, 15 do
-        local a = (i / 16) * math.pi * 2
-        local r = 62 + (i % 3) * 8
-        place(F, { Size = Vector3.new(2, 1, 14), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * r, groundY(B, 1), math.sin(a) * r)) * CFrame.Angles(0, -a + 0.4, 0), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.35 })
-    end
-
-    -- 加料: 四座悬浮控制台, 斜板 + 按钮方块, 全压在地面上不悬空
-    for i = 0, 3 do
-        local a = (i / 4) * math.pi * 2 + math.pi / 4
-        local bx = math.cos(a) * 76
-        local bz = math.sin(a) * 76
-        place(F, { Size = Vector3.new(14, 8, 10), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 4), bz)) * CFrame.Angles(0, -a, 0), Material = Enum.Material.Metal, Color = Color3.fromRGB(66, 74, 100) })
-        place(F, { Size = Vector3.new(12, 2, 8), CFrame = CFrame.new(B + Vector3.new(bx, groundY(B, 9), bz)) * CFrame.Angles(math.rad(-18), -a, 0), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.3 })
-        for j = -1, 1 do
-            place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(B + Vector3.new(bx + j * 4, groundY(B, 11), bz + 2)), Material = Enum.Material.Neon, Color = MINT, Transparency = 0.2 })
-        end
-    end
-
-    -- 祭坛激活: 12 块物理方块升起 + 核心自转呼吸
-    local promptPart = place(F, { Size = Vector3.new(6, 2, 6), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 12), 0)), Material = Enum.Material.Neon, Color = MINT, Transparency = 0.4 })
-    local pr = Instance.new("ProximityPrompt")
-    pr.ActionText = "激活祭坛"
-    pr.ObjectText = "诡异核心"
-    pr.HoldDuration = 0
-    pr.MaxActivationDistance = 16
-    pr.Parent = promptPart
-    local risen = false
-    pr.Triggered:Connect(function()
-        if risen then return end
-        risen = true
-        for i = 0, 11 do
-            local a = (i / 12) * math.pi * 2
-            local p = place(F, { Size = Vector3.new(4, 4, 4), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 30, groundY(B, 2), math.sin(a) * 30)), Material = Enum.Material.Neon, Color = CYAN, Transparency = 0.2 })
-            TweenService:Create(p, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-                CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 30, groundY(B, 24), math.sin(a) * 30)),
-            }):Play()
-            task.wait(0.03)
-        end
-        rowState.Text = "状态: 祭坛已激活"
-    end)
-    return coreA
-end
-UI.caveB = caveB
--- >>>>>>>>>> 第 19 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 20 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 20 段 / 24
--- 本段: 矿洞 SONIC 贴内壁大字, 贴地矮晶, 返回门锚点, 总装
-local function makeLetter(parent, letter, pos, color)
-    local blocks = {
-        S = {{0,2},{0,1},{1,1},{1,0},{0,0}},
-        O = {{0,2},{1,2},{1,1},{1,0},{0,0},{0,1}},
-        N = {{0,2},{0,0},{1,1},{2,2},{2,0}},
-        I = {{1,2},{1,1},{1,0}},
-        C = {{1,2},{0,2},{0,1},{0,0},{1,0}},
-    }
-    if not blocks[letter] then return end
-    for _, b in ipairs(blocks[letter]) do
-        place(parent, { Size = Vector3.new(4, 4, 4), CFrame = CFrame.new(pos + Vector3.new(b[1] * 5.5, b[2] * 5.5, 0)), Material = Enum.Material.Neon, Color = color, Transparency = 0.12 })
-    end
-end
-
-local function buildCave()
-    if not caveFolder then
-        local F = Instance.new("Folder")
-        F.Name = "SonicCave"
-        F.Parent = workspace
-        caveFolder = F
-        caveA(F)
-        caveB(F)
-        local B = CAVE_POS
-        local tp = B + Vector3.new(-30, groundY(B, 4), -46)
-        makeLetter(F, "S", tp + Vector3.new(0, 0, 0), CYAN)
-        makeLetter(F, "O", tp + Vector3.new(19, 0, 0), CYAN)
-        makeLetter(F, "N", tp + Vector3.new(38, 0, 0), CYAN)
-        makeLetter(F, "I", tp + Vector3.new(58, 0, 0), CYAN)
-        makeLetter(F, "C", tp + Vector3.new(72, 0, 0), CYAN)
-        for i = 0, 7 do
-            local a = (i / 8) * math.pi * 2
-            place(F, { Size = Vector3.new(3, 10 + (i % 3) * 4, 3), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 70, groundY(B, 5), math.sin(a) * 70)) * CFrame.Angles(math.rad(6), a, math.rad(-6)), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.32 })
-        end
-        local anchor = place(F, { Size = Vector3.new(4, 4, 4), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 2), 88)), Material = Enum.Material.Neon, Color = MINT, Transparency = 0.6 })
-        anchor.Name = "GateAnchor"
-        gateAnchors.cave = anchor
-        flyIn(grabParts(F), 1.2)
-    end
-    DEST = "cave"
-    enterPlace("cave")
-end
-UI.buildCave = buildCave
--- >>>>>>>>>> 第 20 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 21 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 21 段 / 24
--- 本段: 森林秘境 加料 A, 地形, 24 棵树, 灌木, 蘑菇圈, 小溪, 木桥, 石板小径
-local function forestA(F)
-    local B = FOREST_POS
-    -- 草地圆台 + 外圈深色岩边
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(10, 300, 300), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, -8), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Grass, Color = MOSS })
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 320, 320), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, -14), 0)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Rock, Color = DARKROCK })
-
-    -- 24 棵树, 高低错落, 树根压进地面; 树冠用三层方块叠, 不悬空
-    for i = 0, 23 do
-        local a = (i / 24) * math.pi * 2
-        local r = 92 + (i % 4) * 12
-        local x = math.cos(a) * r
-        local z = math.sin(a) * r
-        local h = 18 + (i % 5) * 4
-        place(F, { Size = Vector3.new(6, h, 6), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, h * 0.5 - 2), z)), Material = Enum.Material.Wood, Color = BARK })
-        for j = 0, 2 do
-            local w = 20 - j * 5
-            place(F, { Size = Vector3.new(w, 5, w), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, h + j * 5), z)), Material = Enum.Material.Grass, Color = Color3.fromRGB(48 + j * 8, 100 + j * 10, 56) })
-        end
-    end
-
-    -- 加料: 灌木丛 16 组, 每组 3 块矮方块, 全贴地
-    for i = 0, 15 do
-        local a = (i / 16) * math.pi * 2 + 0.2
-        local r = 58 + (i % 3) * 9
-        for j = 0, 2 do
-            place(F, { Size = Vector3.new(5, 4 + j, 5), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * r + j * 3, groundY(B, 2), math.sin(a) * r)), Material = Enum.Material.Grass, Color = Color3.fromRGB(56, 118, 62) })
-        end
-    end
-
-    -- 加料: 蘑菇圈, 白柄红伞 12 只, 贴地
-    for i = 0, 11 do
-        local a = (i / 12) * math.pi * 2
-        local x = math.cos(a) * 40
-        local z = math.sin(a) * 40
-        place(F, { Size = Vector3.new(2, 4, 2), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 2), z)), Material = Enum.Material.Marble, Color = WHITE })
-        place(F, { Shape = Enum.PartType.Ball, Size = Vector3.new(6, 3, 6), CFrame = CFrame.new(B + Vector3.new(x, groundY(B, 5), z)), Material = Enum.Material.Neon, Color = Color3.fromRGB(220, 80, 90), Transparency = 0.1 })
-    end
-
-    -- 加料: 小溪玻璃带 + 两岸石块 + 木桥
-    for i = -7, 7 do
-        place(F, { Size = Vector3.new(12, 1, 10), CFrame = CFrame.new(B + Vector3.new(i * 12, groundY(B, 0), 62)), Material = Enum.Material.Glass, Color = GLASS, Transparency = 0.35 })
-        place(F, { Size = Vector3.new(3, 3, 4), CFrame = CFrame.new(B + Vector3.new(i * 12, groundY(B, 1), 55)), Material = Enum.Material.Rock, Color = SLATE })
-        place(F, { Size = Vector3.new(3, 3, 4), CFrame = CFrame.new(B + Vector3.new(i * 12, groundY(B, 1), 69)), Material = Enum.Material.Rock, Color = SLATE })
-    end
-    for i = -3, 3 do
-        place(F, { Size = Vector3.new(4, 2, 20), CFrame = CFrame.new(B + Vector3.new(i * 5, groundY(B, 3), 62)), Material = Enum.Material.Wood, Color = BARK })
-    end
-
-    -- 石板小径, 从落脚点一路铺到营地
-    for i = 0, 13 do
-        place(F, { Size = Vector3.new(10, 1, 8), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 1), 48 - i * 8)), Material = Enum.Material.Rock, Color = Color3.fromRGB(120, 124, 138) })
-    end
-end
-UI.forestA = forestA
--- >>>>>>>>>> 第 21 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 22 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 22 段 / 24
--- 本段: 森林秘境 加料 B, 篝火, 睡袋, 帐篷, 晾衣木架, 木桩凳, 柴堆, 锅架, 石碑, 萤火虫
-local function forestB(F)
-    local B = FOREST_POS
-    local CX, CZ = 0, -18
-
-    -- 篝火: 石圈 + 交叉木柴 + 5 块火焰方块 + 暖光, 全贴地
-    for i = 0, 9 do
-        local a = (i / 10) * math.pi * 2
-        place(F, { Size = Vector3.new(4, 3, 4), CFrame = CFrame.new(B + Vector3.new(CX + math.cos(a) * 9, groundY(B, 1), CZ + math.sin(a) * 9)), Material = Enum.Material.Rock, Color = SLATE })
-    end
-    for i = 0, 3 do
-        local a = (i / 4) * math.pi
-        place(F, { Size = Vector3.new(3, 3, 13), CFrame = CFrame.new(B + Vector3.new(CX, groundY(B, 2), CZ)) * CFrame.Angles(0, a, 0), Material = Enum.Material.Wood, Color = BARK })
-    end
-    local flames = {}
-    for i = 0, 4 do
-        local p = place(F, { Size = Vector3.new(3, 6 + i, 3), CFrame = CFrame.new(B + Vector3.new(CX + (i - 2) * 1.5, groundY(B, 6), CZ)), Material = Enum.Material.Neon, Color = EMBER, Transparency = 0.15 })
-        table.insert(flames, p)
-    end
-    local fireLight = addLight(F, flames[1], EMBER, 46, 3)
-
-    -- 睡袋: 你想不起名那个, 旁边还配了帐篷和晾衣木架
-    place(F, { Size = Vector3.new(8, 2, 18), CFrame = CFrame.new(B + Vector3.new(-18, groundY(B, 1), CZ + 6)), Material = Enum.Material.Fabric, Color = Color3.fromRGB(70, 110, 160) })
-    place(F, { Size = Vector3.new(7, 3, 4), CFrame = CFrame.new(B + Vector3.new(-18, groundY(B, 3), CZ + 14)), Material = Enum.Material.Fabric, Color = Color3.fromRGB(90, 130, 180) })
-
-    -- 帐篷: 两块斜板 + 门帘 + 地钉
-    for s = -1, 1, 2 do
-        place(F, { Size = Vector3.new(2, 18, 22), CFrame = CFrame.new(B + Vector3.new(22 + s * 7, groundY(B, 9), CZ)) * CFrame.Angles(0, 0, s * math.rad(28)), Material = Enum.Material.Fabric, Color = Color3.fromRGB(120, 96, 70) })
-    end
-    place(F, { Size = Vector3.new(3, 12, 12), CFrame = CFrame.new(B + Vector3.new(22, groundY(B, 6), CZ + 11)), Material = Enum.Material.Fabric, Color = Color3.fromRGB(90, 72, 54) })
-
-    -- 晾衣木架: 两根立柱 + 横杆 + 三块布
-    for s = -1, 1, 2 do
-        place(F, { Size = Vector3.new(2, 14, 2), CFrame = CFrame.new(B + Vector3.new(-34 + s * 8, groundY(B, 7), CZ - 6)), Material = Enum.Material.Wood, Color = BARK })
-    end
-    place(F, { Size = Vector3.new(18, 2, 2), CFrame = CFrame.new(B + Vector3.new(-34, groundY(B, 14), CZ - 6)), Material = Enum.Material.Wood, Color = BARK })
-    for i = -1, 1 do
-        place(F, { Size = Vector3.new(4, 8, 1), CFrame = CFrame.new(B + Vector3.new(-34 + i * 5, groundY(B, 9), CZ - 5)), Material = Enum.Material.Fabric, Color = Color3.fromRGB(180, 170, 150) })
-    end
-
-    -- 加料: 木桩坐凳 4 张, 围着篝火
-    for i = 0, 3 do
-        local a = (i / 4) * math.pi * 2 + math.pi / 4
-        place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 7, 7), CFrame = CFrame.new(B + Vector3.new(CX + math.cos(a) * 15, groundY(B, 3.5), CZ + math.sin(a) * 15)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Wood, Color = BARK })
-    end
-
-    -- 加料: 柴堆 + 锅架 + 石碑 + 树上小灯
-    for j = 0, 4 do
-        place(F, { Size = Vector3.new(2, 2, 11), CFrame = CFrame.new(B + Vector3.new(12, groundY(B, 1 + j * 2), CZ - 8)) * CFrame.Angles(0, j * 0.3, 0), Material = Enum.Material.Wood, Color = BARK })
-    end
-    for s = -1, 1, 2 do
-        place(F, { Size = Vector3.new(2, 12, 2), CFrame = CFrame.new(B + Vector3.new(CX + s * 4, groundY(B, 6), CZ - 4)), Material = Enum.Material.Metal, Color = Color3.fromRGB(90, 94, 110) })
-    end
-    place(F, { Size = Vector3.new(10, 2, 2), CFrame = CFrame.new(B + Vector3.new(CX, groundY(B, 12), CZ - 4)), Material = Enum.Material.Metal, Color = Color3.fromRGB(90, 94, 110) })
-    place(F, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 8, 8), CFrame = CFrame.new(B + Vector3.new(CX, groundY(B, 9), CZ - 4)) * CFrame.Angles(0, 0, math.pi * 0.5), Material = Enum.Material.Metal, Color = Color3.fromRGB(70, 74, 88) })
-    place(F, { Size = Vector3.new(10, 16, 3), CFrame = CFrame.new(B + Vector3.new(-44, groundY(B, 8), CZ + 20)), Material = Enum.Material.Slate, Color = SLATE })
-    for i = 0, 5 do
-        local a = (i / 6) * math.pi * 2
-        place(F, { Size = Vector3.new(3, 3, 3), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * 96, groundY(B, 26), math.sin(a) * 96)), Material = Enum.Material.Neon, Color = EMBER, Transparency = 0.3 })
-    end
-
-    -- 加料: 18 只萤火虫分高低层缓慢飘, 全在场景里不贴玩家
-    local bugs = {}
-    for i = 0, 17 do
-        local a = (i / 18) * math.pi * 2
-        local r = 26 + (i % 5) * 12
-        local p = place(F, { Shape = Enum.PartType.Ball, Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(B + Vector3.new(math.cos(a) * r, groundY(B, 6 + (i % 4) * 5), CZ + math.sin(a) * r)), Material = Enum.Material.Neon, Color = Color3.fromRGB(210, 255, 140), Transparency = 0.2 })
-        table.insert(bugs, { part = p, base = p.CFrame, phase = i })
-    end
-    return flames, fireLight, bugs
-end
-UI.forestB = forestB
--- >>>>>>>>>> 第 22 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 23 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 23 段 / 24
--- 本段: 篝火可拨弄(点燃/熄灭), 萤火虫缓慢飘, 森林返回门锚点, 总装
-local function buildForest()
-    if not forestFolder then
-        local F = Instance.new("Folder")
-        F.Name = "SonicForest"
-        F.Parent = workspace
-        forestFolder = F
-        forestA(F)
-        local flames, fireLight, bugs = forestB(F)
-        local B = FOREST_POS
-
-        local anchor = place(F, { Size = Vector3.new(4, 4, 4), CFrame = CFrame.new(B + Vector3.new(0, groundY(B, 2), 92)), Material = Enum.Material.Neon, Color = MINT, Transparency = 0.6 })
-        anchor.Name = "GateAnchor"
-        gateAnchors.forest = anchor
-
-        -- 篝火拨弄: 点一下熄, 再点着, 火焰方块缩放 + 灯亮度
-        local lit = true
-        local prompt = Instance.new("ProximityPrompt")
-        prompt.ActionText = "拨弄篝火"
-        prompt.ObjectText = "营地篝火"
-        prompt.HoldDuration = 0
-        prompt.MaxActivationDistance = 14
-        prompt.Parent = flames[1]
-        prompt.Triggered:Connect(function()
-            lit = not lit
-            for _, p in ipairs(flames) do
-                TweenService:Create(p, TweenInfo.new(0.4), {
-                    Transparency = lit and 0.15 or 0.9,
-                }):Play()
-            end
-            if fireLight then fireLight.Brightness = lit and 3 or 0 end
-            rowState.Text = lit and "状态: 篝火又旺了" or "状态: 篝火熄了"
-        end)
-
-        -- 萤火虫缓慢飘, 只动场景物件, 玩家身上不生成任何东西
-        task.spawn(function()
-            local t = 0
-            while F and F.Parent do
-                t = t + 0.05
-                for _, b in ipairs(bugs) do
-                    local sway = Vector3.new(math.sin(t + b.phase) * 3, math.cos(t * 0.7 + b.phase) * 2, math.sin(t * 0.8 + b.phase) * 3)
-                    b.part.CFrame = b.base + sway
-                end
-                task.wait(0.06)
-            end
-        end)
-
-        flyIn(grabParts(F), 1.3)
-    end
-    DEST = "forest"
-    enterPlace("forest")
-end
-UI.buildForest = buildForest
--- >>>>>>>>>> 第 23 段结束 <<<<<<<<<<
--- >>>>>>>>>> 第 24 段开始 <<<<<<<<<<
--- S O N I C | 作者: 李佳 (yuh5710t) | 第 24 段 / 24
--- 本段: 收起动画(门先收/三地散开/回传原位), 收尾, 启动即开菜单
--- 注意: 圆球点击绑定已在第 2 段就地完成, 这里不再重复绑
-local function collapseAll()
-    local groups = { gateFolder, skyFolder, caveFolder, forestFolder }
-    for _, f in ipairs(groups) do
-        if f then
-            local parts = grabParts(f)
-            for i, d in ipairs(parts) do
-                local off = Vector3.new(math.random(-260, 260), math.random(-120, 260), math.random(-260, 260))
-                TweenService:Create(d.part, TweenInfo.new(1.0, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-                    CFrame = d.target + off,
-                    Transparency = 1,
-                }):Play()
-                if i % 4 == 0 then task.wait(0.008) end
-            end
-            task.wait(0.35)
-        end
-    end
-    task.wait(0.7)
-    destroyAll()
-end
-
-UI.returnHome = function()
-    if busy then return end
-    busy = true
+    ball.Text = "收"
     local hrp = getHRP()
     if hrp then freezeChar(true) end
-    rowState.Text = "状态: 收起中"
-    collapseAll()
+    collapseScene()
     if hrp and savedCF then
         hrp.CFrame = savedCF
     end
-    finishTravel()
     if hrp then freezeChar(false) end
     inside = false
-    checked = false
-    nearFired = false
-    gateCooldown = tick()
-    checkBtn.Text = "[ ] 点我打勾"
-    checkBtn.BackgroundColor3 = Color3.fromRGB(42, 46, 64)
-    rowState.Text = "状态: 已回到原位"
-    UI.open()
+    ball.Text = "传"
+    openPanel()
     busy = false
 end
 
--- 收尾: 启动就把菜单开出来, 圆球点击在第 2 段已经连好, 断了也能点
-print("S O N I C | 作者 李佳 (yuh5710t) | 24 段已载入")
-UI.refresh()
-UI.open()
--- >>>>>>>>>> 第 24 段结束 / 全部完成 <<<<<<<<<<
+-- 兜底再绑一次, 防止执行器只跑到尾段时前面信号没连上
+bind(ball, "MouseButton1Click", onBall)
+bind(ball, "TouchTap", onBall)
+bind(ball, "Activated", onBall)
+bind(goBtn, "MouseButton1Click", onGo)
+bind(goBtn, "TouchTap", onGo)
+bind(goBtn, "Activated", onGo)
+bind(backBtn, "MouseButton1Click", onBack)
+bind(backBtn, "TouchTap", onBack)
+bind(backBtn, "Activated", onBack)
+local function decor10(F)
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2746) * 49, 14, math.sin(3.2746) * 49)) * CFrame.Angles(0, -3.2746, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5916) * 58, 17, math.sin(3.5916) * 58)) * CFrame.Angles(0, -3.5916, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9086) * 67, 20, math.sin(3.9086) * 67)) * CFrame.Angles(0, -3.9086, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2256) * 76, 2, math.sin(4.2256) * 76)) * CFrame.Angles(0, -4.2256, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5426) * 85, 5, math.sin(4.5426) * 85)) * CFrame.Angles(0, -4.5426, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8596) * 94, 8, math.sin(4.8596) * 94)) * CFrame.Angles(0, -4.8596, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1766) * 103, 11, math.sin(5.1766) * 103)) * CFrame.Angles(0, -5.1766, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4936) * 112, 14, math.sin(5.4936) * 112)) * CFrame.Angles(0, -5.4936, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8106) * 40, 17, math.sin(5.8106) * 40)) * CFrame.Angles(0, -5.8106, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1276) * 49, 20, math.sin(6.1276) * 49)) * CFrame.Angles(0, -6.1276, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1614) * 58, 2, math.sin(0.1614) * 58)) * CFrame.Angles(0, -0.1614, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4784) * 67, 5, math.sin(0.4784) * 67)) * CFrame.Angles(0, -0.4784, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7954) * 76, 8, math.sin(0.7954) * 76)) * CFrame.Angles(0, -0.7954, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1124) * 85, 11, math.sin(1.1124) * 85)) * CFrame.Angles(0, -1.1124, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4294) * 94, 14, math.sin(1.4294) * 94)) * CFrame.Angles(0, -1.4294, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.7464) * 103, 17, math.sin(1.7464) * 103)) * CFrame.Angles(0, -1.7464, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.0634) * 112, 20, math.sin(2.0634) * 112)) * CFrame.Angles(0, -2.0634, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.3804) * 40, 2, math.sin(2.3804) * 40)) * CFrame.Angles(0, -2.3804, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6974) * 49, 5, math.sin(2.6974) * 49)) * CFrame.Angles(0, -2.6974, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0144) * 58, 8, math.sin(3.0144) * 58)) * CFrame.Angles(0, -3.0144, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3314) * 67, 11, math.sin(3.3314) * 67)) * CFrame.Angles(0, -3.3314, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.6484) * 76, 14, math.sin(3.6484) * 76)) * CFrame.Angles(0, -3.6484, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.9654) * 85, 17, math.sin(3.9654) * 85)) * CFrame.Angles(0, -3.9654, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.2824) * 94, 20, math.sin(4.2824) * 94)) * CFrame.Angles(0, -4.2824, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5994) * 103, 2, math.sin(4.5994) * 103)) * CFrame.Angles(0, -4.5994, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9164) * 112, 5, math.sin(4.9164) * 112)) * CFrame.Angles(0, -4.9164, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2334) * 40, 8, math.sin(5.2334) * 40)) * CFrame.Angles(0, -5.2334, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.5504) * 49, 11, math.sin(5.5504) * 49)) * CFrame.Angles(0, -5.5504, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.8674) * 58, 14, math.sin(5.8674) * 58)) * CFrame.Angles(0, -5.8674, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.1844) * 67, 17, math.sin(6.1844) * 67)) * CFrame.Angles(0, -6.1844, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.2182) * 76, 20, math.sin(0.2182) * 76)) * CFrame.Angles(0, -0.2182, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.5352) * 85, 2, math.sin(0.5352) * 85)) * CFrame.Angles(0, -0.5352, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.8522) * 94, 5, math.sin(0.8522) * 94)) * CFrame.Angles(0, -0.8522, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.1692) * 103, 8, math.sin(1.1692) * 103)) * CFrame.Angles(0, -1.1692, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.4862) * 112, 11, math.sin(1.4862) * 112)) * CFrame.Angles(0, -1.4862, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.8032) * 40, 14, math.sin(1.8032) * 40)) * CFrame.Angles(0, -1.8032, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.1202) * 49, 17, math.sin(2.1202) * 49)) * CFrame.Angles(0, -2.1202, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.4372) * 58, 20, math.sin(2.4372) * 58)) * CFrame.Angles(0, -2.4372, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.7542) * 67, 2, math.sin(2.7542) * 67)) * CFrame.Angles(0, -2.7542, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.0712) * 76, 5, math.sin(3.0712) * 76)) * CFrame.Angles(0, -3.0712, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.3882) * 85, 8, math.sin(3.3882) * 85)) * CFrame.Angles(0, -3.3882, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.7052) * 94, 11, math.sin(3.7052) * 94)) * CFrame.Angles(0, -3.7052, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.0222) * 103, 14, math.sin(4.0222) * 103)) * CFrame.Angles(0, -4.0222, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.3392) * 112, 17, math.sin(4.3392) * 112)) * CFrame.Angles(0, -4.3392, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.6562) * 40, 20, math.sin(4.6562) * 40)) * CFrame.Angles(0, -4.6562, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.9732) * 49, 2, math.sin(4.9732) * 49)) * CFrame.Angles(0, -4.9732, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.2902) * 58, 5, math.sin(5.2902) * 58)) * CFrame.Angles(0, -5.2902, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.6072) * 67, 8, math.sin(5.6072) * 67)) * CFrame.Angles(0, -5.6072, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.9242) * 76, 11, math.sin(5.9242) * 76)) * CFrame.Angles(0, -5.9242, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.2412) * 85, 14, math.sin(6.2412) * 85)) * CFrame.Angles(0, -6.2412, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.275) * 94, 17, math.sin(0.275) * 94)) * CFrame.Angles(0, -0.275, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.592) * 103, 20, math.sin(0.592) * 103)) * CFrame.Angles(0, -0.592, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.909) * 112, 2, math.sin(0.909) * 112)) * CFrame.Angles(0, -0.909, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.226) * 40, 5, math.sin(1.226) * 40)) * CFrame.Angles(0, -1.226, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.543) * 49, 8, math.sin(1.543) * 49)) * CFrame.Angles(0, -1.543, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.86) * 58, 11, math.sin(1.86) * 58)) * CFrame.Angles(0, -1.86, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.177) * 67, 14, math.sin(2.177) * 67)) * CFrame.Angles(0, -2.177, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.494) * 76, 17, math.sin(2.494) * 76)) * CFrame.Angles(0, -2.494, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.811) * 85, 20, math.sin(2.811) * 85)) * CFrame.Angles(0, -2.811, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.128) * 94, 2, math.sin(3.128) * 94)) * CFrame.Angles(0, -3.128, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.445) * 103, 5, math.sin(3.445) * 103)) * CFrame.Angles(0, -3.445, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.762) * 112, 8, math.sin(3.762) * 112)) * CFrame.Angles(0, -3.762, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.079) * 40, 11, math.sin(4.079) * 40)) * CFrame.Angles(0, -4.079, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.396) * 49, 14, math.sin(4.396) * 49)) * CFrame.Angles(0, -4.396, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.713) * 58, 17, math.sin(4.713) * 58)) * CFrame.Angles(0, -4.713, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.03) * 67, 20, math.sin(5.03) * 67)) * CFrame.Angles(0, -5.03, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.347) * 76, 2, math.sin(5.347) * 76)) * CFrame.Angles(0, -5.347, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.664) * 85, 5, math.sin(5.664) * 85)) * CFrame.Angles(0, -5.664, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.981) * 94, 8, math.sin(5.981) * 94)) * CFrame.Angles(0, -5.981, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0149) * 103, 11, math.sin(0.0149) * 103)) * CFrame.Angles(0, -0.0149, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3319) * 112, 14, math.sin(0.3319) * 112)) * CFrame.Angles(0, -0.3319, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.6489) * 40, 17, math.sin(0.6489) * 40)) * CFrame.Angles(0, -0.6489, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.9659) * 49, 20, math.sin(0.9659) * 49)) * CFrame.Angles(0, -0.9659, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.2829) * 58, 2, math.sin(1.2829) * 58)) * CFrame.Angles(0, -1.2829, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.5999) * 67, 5, math.sin(1.5999) * 67)) * CFrame.Angles(0, -1.5999, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9169) * 76, 8, math.sin(1.9169) * 76)) * CFrame.Angles(0, -1.9169, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2339) * 85, 11, math.sin(2.2339) * 85)) * CFrame.Angles(0, -2.2339, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.5509) * 94, 14, math.sin(2.5509) * 94)) * CFrame.Angles(0, -2.5509, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.8679) * 103, 17, math.sin(2.8679) * 103)) * CFrame.Angles(0, -2.8679, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.1849) * 112, 20, math.sin(3.1849) * 112)) * CFrame.Angles(0, -3.1849, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5019) * 40, 2, math.sin(3.5019) * 40)) * CFrame.Angles(0, -3.5019, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8189) * 49, 5, math.sin(3.8189) * 49)) * CFrame.Angles(0, -3.8189, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1359) * 58, 8, math.sin(4.1359) * 58)) * CFrame.Angles(0, -4.1359, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.4529) * 67, 11, math.sin(4.4529) * 67)) * CFrame.Angles(0, -4.4529, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.7699) * 76, 14, math.sin(4.7699) * 76)) * CFrame.Angles(0, -4.7699, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.0869) * 85, 17, math.sin(5.0869) * 85)) * CFrame.Angles(0, -5.0869, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4039) * 94, 20, math.sin(5.4039) * 94)) * CFrame.Angles(0, -5.4039, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7209) * 103, 2, math.sin(5.7209) * 103)) * CFrame.Angles(0, -5.7209, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0379) * 112, 5, math.sin(6.0379) * 112)) * CFrame.Angles(0, -6.0379, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.0717) * 40, 8, math.sin(0.0717) * 40)) * CFrame.Angles(0, -0.0717, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.3887) * 49, 11, math.sin(0.3887) * 49)) * CFrame.Angles(0, -0.3887, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.7057) * 58, 14, math.sin(0.7057) * 58)) * CFrame.Angles(0, -0.7057, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.0227) * 67, 17, math.sin(1.0227) * 67)) * CFrame.Angles(0, -1.0227, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.3397) * 76, 20, math.sin(1.3397) * 76)) * CFrame.Angles(0, -1.3397, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.6567) * 85, 2, math.sin(1.6567) * 85)) * CFrame.Angles(0, -1.6567, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(1.9737) * 94, 5, math.sin(1.9737) * 94)) * CFrame.Angles(0, -1.9737, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.2907) * 103, 8, math.sin(2.2907) * 103)) * CFrame.Angles(0, -2.2907, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.6077) * 112, 11, math.sin(2.6077) * 112)) * CFrame.Angles(0, -2.6077, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(2.9247) * 40, 14, math.sin(2.9247) * 40)) * CFrame.Angles(0, -2.9247, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.2417) * 49, 17, math.sin(3.2417) * 49)) * CFrame.Angles(0, -3.2417, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.5587) * 58, 20, math.sin(3.5587) * 58)) * CFrame.Angles(0, -3.5587, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(3.8757) * 67, 2, math.sin(3.8757) * 67)) * CFrame.Angles(0, -3.8757, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.1927) * 76, 5, math.sin(4.1927) * 76)) * CFrame.Angles(0, -4.1927, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.5097) * 85, 8, math.sin(4.5097) * 85)) * CFrame.Angles(0, -4.5097, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(4.8267) * 94, 11, math.sin(4.8267) * 94)) * CFrame.Angles(0, -4.8267, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.1437) * 103, 14, math.sin(5.1437) * 103)) * CFrame.Angles(0, -5.1437, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.4607) * 112, 17, math.sin(5.4607) * 112)) * CFrame.Angles(0, -5.4607, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(5, 1, 5), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(5.7777) * 40, 20, math.sin(5.7777) * 40)) * CFrame.Angles(0, -5.7777, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(2, 1, 2), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(6.0947) * 49, 2, math.sin(6.0947) * 49)) * CFrame.Angles(0, -6.0947, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(3, 1, 3), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.1285) * 58, 5, math.sin(0.1285) * 58)) * CFrame.Angles(0, -0.1285, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+    place(F, { Size = Vector3.new(4, 1, 4), CFrame = CFrame.new(CENTER + Vector3.new(math.cos(0.4455) * 67, 8, math.sin(0.4455) * 67)) * CFrame.Angles(0, -0.4455, 0), Material = Enum.Material.Marble, Color = GOLD, Transparency = 0.12 })
+end
+table.insert(DECOR_FNS, decor10)
+-- >>>>>>>>>> 第 10 段结束 / 全部完成 <<<<<<<<<<
